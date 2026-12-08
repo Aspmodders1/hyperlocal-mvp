@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Hyperlocal MVP",
+    "slug": "hyperlocal-mvp",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.aspmodders.hyperlocalmvp",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Hyperlocal uses your location to show nearby community activity."
+        }
+      ]
+    ]
+  }
+}
