@@ -1181,7 +1181,8 @@ function AppContent() {
             </TouchableOpacity>
           </View>
         ) : null}
-        <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() => setCreateVisible(false)}>
+        <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() =>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}> setCreateVisible(false)}>
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
               <View style={styles.modalHeadingRow}>
@@ -1196,7 +1197,7 @@ function AppContent() {
                   <Text style={[styles.createModeText, createMode === 'request' && styles.createModeTextActive]}>Ask for a favour</Text>
                 </TouchableOpacity>
               </View>
-              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'} automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 22 }}>
                 {createMode === 'post' ? (
                   <>
                     <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="Add a title (optional)" placeholderTextColor="#77808f" style={styles.input} maxLength={110} />
@@ -1223,8 +1224,11 @@ function AppContent() {
               </ScrollView>
             </View>
           </View>
+        </KeyboardAvoidingView>
+        </View>
         </Modal>
-        <Modal visible={!!chatRequest} transparent animationType="slide" onRequestClose={() => setChatRequest(null)}>
+        <Modal visible={!!chatRequest} transparent animationType="slide" onRequestClose={() =>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}> setChatRequest(null)}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
             <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>KARMIC CHAT</Text><Text style={styles.modalTitle}>{chatRequest?.title || 'Task coordination'}</Text></View><TouchableOpacity onPress={() => setChatRequest(null)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
             <View style={styles.chatStatusStrip}>
@@ -1249,6 +1253,8 @@ function AppContent() {
             </View> : null}
             {!!chatRequest && chatRequest.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : null}
           </View></View>
+        </KeyboardAvoidingView>
+        </View>
         </Modal>
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
@@ -1269,12 +1275,16 @@ function AppContent() {
             </ScrollView>
           </View></View>
         </Modal>
-        <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() => setProfileVisible(false)}>
+        <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() =>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}> setProfileVisible(false)}>
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
               <View style={styles.modalHeadingRow}>
                 <View><Text style={styles.modalEyebrow}>KARMIC PROFILE</Text><Text style={styles.modalTitle}>Your profile</Text></View>
-                <TouchableOpacity onPress={() => setProfileVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  {!profileEditing ? <TouchableOpacity onPress={beginProfileEdit} style={styles.profileEditButton}><Text style={styles.profileEditButtonText}>Edit profile</Text></TouchableOpacity> : null}
+                  <TouchableOpacity onPress={() => { setProfileEditing(false); setProfileVisible(false); }} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+                </View>
               </View>
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
                 <View style={styles.profileIdentity}>
@@ -1283,6 +1293,47 @@ function AppContent() {
                     <Text style={styles.profileName}>{profileName || 'Community member'}</Text>
                     <Text style={styles.profileId}>ID · {session?.user?.id ? session.user.id.slice(0, 8).toUpperCase() : '—'}</Text>
                   </View>
+                </View>
+                <View style={styles.profileDetailsCard}>
+                  {profileEditing ? (
+                    <>
+                      <Text style={styles.profileFieldLabel}>DISPLAY NAME</Text>
+                      <TextInput value={profileDraft.displayName} onChangeText={value => setProfileDraft(current => ({ ...current, displayName: value }))} placeholder="Your display name" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={40} />
+                      <Text style={styles.profileFieldLabel}>BIO · UP TO 160 CHARACTERS</Text>
+                      <TextInput value={profileDraft.bio} onChangeText={value => setProfileDraft(current => ({ ...current, bio: value }))} placeholder="A little about you..." placeholderTextColor="#77808f" style={[styles.profileFieldInput, styles.multiline]} multiline maxLength={160} />
+                      <Text style={styles.profileFieldLabel}>LOCATION / AREA LABEL</Text>
+                      <TextInput value={profileDraft.area} onChangeText={value => setProfileDraft(current => ({ ...current, area: value }))} placeholder="e.g. Boring Road, Patna" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={60} />
+                      <Text style={styles.profileFieldLabel}>SKILLS · COMMA SEPARATED</Text>
+                      <TextInput value={profileDraft.skills} onChangeText={value => setProfileDraft(current => ({ ...current, skills: value }))} placeholder="Cooking, tutoring, repairs" placeholderTextColor="#77808f" style={styles.profileFieldInput} />
+                      <Text style={styles.profileFieldLabel}>INTERESTS · COMMA SEPARATED</Text>
+                      <TextInput value={profileDraft.interests} onChangeText={value => setProfileDraft(current => ({ ...current, interests: value }))} placeholder="Sports, reading, volunteering" placeholderTextColor="#77808f" style={styles.profileFieldInput} />
+                      <Text style={styles.profileFieldLabel}>BADGES · COMMA SEPARATED</Text>
+                      <TextInput value={profileDraft.badges} onChangeText={value => setProfileDraft(current => ({ ...current, badges: value }))} placeholder="Community helper, Early member" placeholderTextColor="#77808f" style={styles.profileFieldInput} />
+                      <View style={{ flexDirection: 'row', gap: 9, marginTop: 12 }}>
+                        <TouchableOpacity style={[styles.glassButton, { flex: 1 }]} onPress={() => setProfileEditing(false)} disabled={busy}><Text style={styles.secondaryText}>Cancel</Text></TouchableOpacity>
+                        <TouchableOpacity style={[styles.primaryButton, { flex: 1 }]} onPress={saveProfile} disabled={busy}>
+                          {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Save profile</Text>}
+                        </TouchableOpacity>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      {profileBio ? <Text style={styles.profileBio}>{profileBio}</Text> : <Text style={styles.profileBio}>Add a short bio to introduce yourself.</Text>}
+                      {profileArea ? <Text style={styles.profileAreaText}>⌖ {profileArea}</Text> : null}
+                      <View style={styles.profileTagSection}>
+                        <Text style={styles.profileFieldLabel}>SKILLS</Text>
+                        <View style={styles.profileTagWrap}>{profileSkills.length ? profileSkills.map((tag, index) => <View key={'skill-' + index} style={styles.profileTag}><Text style={styles.profileTagText}>{tag}</Text></View>) : <Text style={styles.profileHistoryEmpty}>Not added yet</Text>}</View>
+                      </View>
+                      <View style={styles.profileTagSection}>
+                        <Text style={styles.profileFieldLabel}>INTERESTS</Text>
+                        <View style={styles.profileTagWrap}>{profileInterests.length ? profileInterests.map((tag, index) => <View key={'interest-' + index} style={styles.profileTag}><Text style={styles.profileTagText}>{tag}</Text></View>) : <Text style={styles.profileHistoryEmpty}>Not added yet</Text>}</View>
+                      </View>
+                      <View style={styles.profileTagSection}>
+                        <Text style={styles.profileFieldLabel}>BADGES</Text>
+                        <View style={styles.profileTagWrap}>{profileBadges.length ? profileBadges.map((tag, index) => <View key={'badge-' + index} style={styles.profileTag}><Text style={styles.profileTagText}>{tag}</Text></View>) : <Text style={styles.profileHistoryEmpty}>Not added yet</Text>}</View>
+                      </View>
+                    </>
+                  )}
                 </View>
                 <View style={styles.profileScoreCard}>
                   <View style={styles.profileScoreTop}>
@@ -1318,6 +1369,8 @@ function AppContent() {
               </ScrollView>
             </View>
           </View>
+        </KeyboardAvoidingView>
+        </View>
         </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -1338,15 +1391,15 @@ const styles = StyleSheet.create({
   link:{color:'#34D399',textAlign:'center',padding:12,fontWeight:'700'},
   footnote:{color:'#8995A2',fontSize:11,lineHeight:16,marginTop:14,textAlign:'center'},
   homeShell:{flex:1},
-  karmicHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:16,gap:8,minHeight:48},
-  headerBrand:{flexDirection:'row',alignItems:'center',gap:9,flexShrink:1},
-  logo:{width:34,height:34,borderRadius:12,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)',alignItems:'center',justifyContent:'center'},
-  logoText:{color:'#34D399',fontSize:19,fontWeight:'900'},
-  brand:{color:'#F5F7FA',fontSize:23,fontWeight:'800',letterSpacing:0.2},
-  locationPill:{borderRadius:999,paddingHorizontal:11,paddingVertical:8,backgroundColor:'rgba(255,255,255,0.09)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)'},
-  locationPillText:{color:'#D8E2E8',fontSize:10,fontWeight:'700'},
-  headerIcon:{width:36,height:40,alignItems:'center',justifyContent:'center'},
-  headerIconText:{color:'#D8E2E8',fontSize:23},
+  karmicHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:16,gap:5,minHeight:48,paddingTop:Platform.OS==='android'?4:0},
+  headerBrand:{flexDirection:'row',alignItems:'center',gap:7,flexShrink:1,minWidth:0},
+  logo:{width:32,height:32,borderRadius:11,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)',alignItems:'center',justifyContent:'center'},
+  logoText:{color:'#34D399',fontSize:18,fontWeight:'900'},
+  brand:{color:'#F5F7FA',fontSize:21,fontWeight:'800',letterSpacing:0.1},
+  locationPill:{borderRadius:999,paddingHorizontal:8,paddingVertical:7,backgroundColor:'rgba(255,255,255,0.07)',borderWidth:1,borderColor:'rgba(255,255,255,0.16)',flexShrink:1},
+  locationPillText:{color:'#D8E2E8',fontSize:9,fontWeight:'700'},
+  headerIcon:{width:30,height:40,alignItems:'center',justifyContent:'center'},
+  headerIconText:{color:'#D8E2E8',fontSize:21},
   searchInput:{backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.20)',borderWidth:1,borderRadius:14,color:'#F5F7FA',paddingHorizontal:14,height:46,marginBottom:12},
   requestSearchInput:{backgroundColor:'rgba(255,255,255,0.06)',borderColor:'rgba(255,255,255,0.14)',marginBottom:10},
   requestFilterHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8},
@@ -1420,8 +1473,9 @@ const styles = StyleSheet.create({
   navLabel:{color:'#8793A0',fontSize:10,fontWeight:'700'},
   navPlus:{width:36,height:32,borderRadius:12,backgroundColor:'rgba(52,211,153,0.16)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)',alignItems:'center',justifyContent:'center'},
   navPlusText:{color:'#B9F5DC',fontSize:25,fontWeight:'500',lineHeight:29},
+  modalKeyboard:{flex:1,justifyContent:'flex-end'},
   modalBackdrop:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,0.68)'},
-  modalSheet:{maxHeight:'90%',padding:20,paddingBottom:28,backgroundColor:'#151922',borderTopLeftRadius:24,borderTopRightRadius:24,borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
+  modalSheet:{maxHeight:'94%',flexShrink:1,padding:20,paddingBottom:24,backgroundColor:'#151922',borderTopLeftRadius:24,borderTopRightRadius:24,borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
   modalHeadingRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:18},
   modalEyebrow:{color:'#34D399',fontSize:10,letterSpacing:2,fontWeight:'900',marginBottom:6},
   modalTitle:{color:'#F5F7FA',fontSize:22,fontWeight:'900'},
@@ -1429,7 +1483,18 @@ const styles = StyleSheet.create({
   closeText:{color:'#F5F7FA',fontSize:27,lineHeight:30},
   multiline:{minHeight:82,textAlignVertical:'top',paddingTop:12},
   divider:{height:1,backgroundColor:'rgba(255,255,255,0.12)',marginVertical:16},
-  profileIdentity:{flexDirection:'row',alignItems:'center',gap:12,marginBottom:16},
+  profileIdentity:{flexDirection:'row',alignItems:'center',gap:12,marginBottom:12},
+  profileDetailsCard:{backgroundColor:'rgba(255,255,255,0.045)',borderColor:'rgba(255,255,255,0.10)',borderWidth:1,borderRadius:16,padding:13,marginBottom:12},
+  profileFieldLabel:{color:'#A7B1BC',fontSize:10,fontWeight:'800',letterSpacing:0.7,marginTop:8,marginBottom:6},
+  profileFieldInput:{minHeight:44,borderRadius:12,borderWidth:1,borderColor:'rgba(255,255,255,0.14)',backgroundColor:'rgba(255,255,255,0.06)',color:'#F5F7FA',paddingHorizontal:12,paddingVertical:10,fontSize:13,marginBottom:4},
+  profileBio:{color:'#D8E2E8',fontSize:12,lineHeight:18,marginBottom:8},
+  profileAreaText:{color:'#34D399',fontSize:11,fontWeight:'700',marginBottom:10},
+  profileTagSection:{marginTop:8},
+  profileTagWrap:{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:6},
+  profileTag:{paddingHorizontal:10,paddingVertical:6,borderRadius:999,backgroundColor:'rgba(52,211,153,0.09)',borderWidth:1,borderColor:'rgba(52,211,153,0.22)'},
+  profileTagText:{color:'#B9F5DC',fontSize:10,fontWeight:'700'},
+  profileEditButton:{minHeight:38,paddingHorizontal:13,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.30)'},
+  profileEditButtonText:{color:'#B9F5DC',fontSize:11,fontWeight:'800'},
   profileAvatar:{width:48,height:48,borderRadius:24,backgroundColor:'rgba(52,211,153,0.14)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)',alignItems:'center',justifyContent:'center'},
   profileAvatarText:{color:'#34D399',fontSize:20,fontWeight:'900'},
   profileName:{color:'#F5F7FA',fontSize:17,fontWeight:'800'},
