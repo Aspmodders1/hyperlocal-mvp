@@ -47,6 +47,9 @@ const MAP_HTML = [
 ].join('');
 
 class KarmicErrorBoundary extends React.Component {
+  static getDerivedStateFromError(error) {
+    return { error, details: error?.stack || '' };
+  }
   constructor(props) {
     super(props);
     this.state = { error: null, details: '' };
