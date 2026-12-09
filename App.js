@@ -516,7 +516,7 @@ export default function App() {
   useEffect(() => {
     if (!session?.user?.id) return undefined;
     const channel = supabase.channel('karmic-notifications-' + session.user.id)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => loadNotifications(session.user.id))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => { loadNotifications(session.user.id); loadMilestone4(session.user.id); })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [session?.user?.id]);
