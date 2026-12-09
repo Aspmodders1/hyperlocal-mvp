@@ -665,11 +665,16 @@ export default function App() {
           )}
 
         </ScrollView>
+        {screen === 'home' && viewMode === 'feed' ? (
+          <TouchableOpacity style={styles.floatingPlus} onPress={() => setCreateVisible(true)} activeOpacity={0.85}>
+            <Text style={styles.floatingPlusText}>＋</Text>
+          </TouchableOpacity>
+        ) : null}
         {screen === 'home' ? (
           <View style={styles.bottomNav}>
             <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}>
               <Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text>
-              <Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Feed</Text>
+              <Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Home/Feed</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('map')}>
               <Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text>
@@ -704,7 +709,7 @@ export default function App() {
                 <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location to publish'}</Text></TouchableOpacity>
                 <View style={styles.divider} />
                 <Text style={styles.modalTitle}>Ask for a favour</Text>
-                <Text style={styles.infoText}>Your request is visible to the community. Accept is limited to people within 10 km.</Text>
+                
                 <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="What help do you need?" placeholderTextColor="#77808f" style={styles.input} maxLength={120} />
                 <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Add details" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
                 <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category: delivery, help..." placeholderTextColor="#77808f" style={styles.input} maxLength={40} />
@@ -785,6 +790,8 @@ const styles = StyleSheet.create({
   mapCard:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.16)',borderWidth:1,borderRadius:22,padding:10},
   mapFrame:{height:460,borderRadius:16,overflow:'hidden',backgroundColor:'#0B0E14'},
   map:{flex:1,backgroundColor:'#0B0E14'},
+  floatingPlus:{position:'absolute',right:22,bottom:86,width:58,height:58,borderRadius:29,backgroundColor:'rgba(82,204,214,0.2)',borderWidth:1,borderColor:'rgba(115,232,239,0.8)',alignItems:'center',justifyContent:'center',elevation:8},
+  floatingPlusText:{color:'#D6BD8A',fontSize:34,fontWeight:'400',lineHeight:39},
   bottomNav:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',paddingTop:8,paddingBottom:Platform.OS==='android'?10:16,paddingHorizontal:10,backgroundColor:'rgba(255,255,255,0.08)',borderTopWidth:1,borderTopColor:'rgba(255,255,255,0.18)'},
   navButton:{flex:1,alignItems:'center',justifyContent:'center',minHeight:48,gap:2},
   navIcon:{color:'#858790',fontSize:21,fontWeight:'700'},
