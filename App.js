@@ -57,6 +57,9 @@ export default function App() {
   const [postMedia, setPostMedia] = useState(null);
   const [feedLoading, setFeedLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
+  const [feedTab, setFeedTab] = useState('posts');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
   const [createVisible, setCreateVisible] = useState(false);
   const [profileVisible, setProfileVisible] = useState(false);
   const [requestTitle, setRequestTitle] = useState('');
@@ -297,15 +300,14 @@ export default function App() {
 
   async function submitFavorRequest() {
     const title = requestTitle.trim();
-    const latitude = Number(requestLat);
-    const longitude = Number(requestLon);
+    const latitude = coords?.latitude;
+    const longitude = coords?.longitude;
     if (title.length < 3) {
       Alert.alert('Request title likhein', 'Title kam se kam 3 characters ka hona chahiye.');
       return;
     }
-    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      Alert.alert('Location zaroori hai', 'GPS location enable karein ya valid latitude/longitude enter karein.');
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      Alert.alert('Location zaroori hai', 'Pehle header se location enable karein.');
       return;
     }
     setBusy(true);
@@ -571,11 +573,6 @@ export default function App() {
       <StatusBar barStyle="light-content" backgroundColor="#0B0E14" translucent={false} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <View style={styles.brandRow}>
-            <View style={styles.logo}><Text style={styles.logoText}>K</Text></View>
-            <View><Text style={styles.brand}>Karmic</Text><Text style={styles.tagline}>Good neighbours. Good karma.</Text></View>
-          </View>
-
           {screen !== 'home' ? (
             <View style={styles.panel}>
               
@@ -597,9 +594,110 @@ export default function App() {
               <Text style={styles.footnote}>Secure email + password authentication by Supabase.</Text>
             </View>
           ) : (
-            <View style={styles.panel}>
-              
-              <Text style={styles.heading}>Nearby community</Text>
+            <View style={styles.homeShell}>
+              <View style={styles.karmicHeader}>
+                <View style={styles.headerBrand}>
+                  <View style={styles.logo}><Text style={styles.logoText}>✦</Text></View>
+                  <Text style={styles.brand}>Karmic</Text>
+                </View>
+                <TouchableOpacity style={styles.locationPill} onPress={enableLocation} disabled={busy}>
+                  <Text style={styles.locationPillText}>◎ {coords ? 'Within 10 km' : 'Enable location'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.headerIcon} onPress={() => { setFeedTab('requests'); loadMilestone4(); }}>
+                  <Text style={styles.headerIconText}>♧</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
+                  <Text style={styles.headerIconText}>⌕</Text>
+                </TouchableOpacity>
+              </View>
+              {searchOpen ? <TextInput value={searchText} onChangeText={setSearchText} placeholder="Search community..." placeholderTextColor="#858A95" style={styles.searchInput} autoFocus /> : null}
+              {viewMode === 'feed' ? (
+                <>
+                  <View style={styles.feedTabs}>
+                    <TouchableOpacity style={[styles.feedTab, feedTab === 'posts' && styles.feedTabActive]} onPress={() => setFeedTab('posts')}>
+                      <Text style={[styles.feedTabText, feedTab === 'posts' && styles.feedTabTextActive]}>All Posts</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.feedTab, feedTab === 'requests' && styles.feedTabActive]} onPress={() => { setFeedTab('requests'); loadMilestone4(); }}>
+                      <Text style={[styles.feedTabText, feedTab === 'requests' && styles.feedTabTextActive]}>Requests</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {feedTab === 'posts' ? (
+                    <>
+                      {feedLoading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 18 }} /> : null}
+                      {posts.filter(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(post => (
+                        <View key={post.id} style={styles.postCard}>
+                          <View style={styles.authorRow}>
+                            {post.profile?.avatar_url ? <Image source={{ uri: post.profile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(post.profile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
+                            <View style={styles.authorDetails}>
+                              <Text style={styles.postAuthor}>{post.profile?.display_name || 'Karmic member'}  ✦</Text>
+                              <Text style={styles.badgeText}>{reputationBadge(post.profile)} · {Number(post.profile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
+                            </View>
+                            <Text style={styles.postDistance}>{typeof post.distance === 'number' ? post.distance.toFixed(1) + ' km' : 'Community'}</Text>
+                          </View>
+                          <View style={styles.scorePill}>
+                            <Text style={styles.scoreText}>Body {Number(post.profile?.body_language_score || 0).toFixed(1)} · Style {Number(post.profile?.style_score || 0).toFixed(1)} · Reputation {Number(post.profile?.reputation_score || 0).toFixed(1)}</Text>
+                          </View>
+                          {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
+                          {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
+                          {post.media_type === 'image' && post.media_url ? <Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /> : null}
+                          {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => Linking.openURL(post.media_url)}><Text style={styles.videoText}>▶ Play video</Text></TouchableOpacity> : null}
+                          <Text style={styles.postDate}>{new Date(post.created_at).toLocaleString()}</Text>
+                        </View>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      {milestone4Loading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 18 }} /> : null}
+                      {favorRequests.map(item => {
+                        const isMine = item.requester_id === session?.user?.id;
+                        const isAcceptedByMe = item.accepted_by === session?.user?.id;
+                        const km = coords ? distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) : null;
+                        const canAccept = item.status === 'open' && !isMine && km !== null && km <= 10;
+                        return (
+                          <View key={item.id} style={styles.postCard}>
+                            <View style={styles.authorRow}>
+                              <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(item.requesterProfile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>
+                              <View style={styles.authorDetails}>
+                                <Text style={styles.postAuthor}>{item.requesterProfile?.display_name || 'Karmic member'}</Text>
+                                <Text style={styles.badgeText}>{reputationBadge(item.requesterProfile)} · {Number(item.requesterProfile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
+                              </View>
+                              <Text style={styles.postDistance}>{km !== null ? km.toFixed(1) + ' km' : 'Nearby task'}</Text>
+                            </View>
+                            <View style={styles.scorePill}><Text style={styles.scoreText}>Body {Number(item.requesterProfile?.body_language_score || 0).toFixed(1)} · Style {Number(item.requesterProfile?.style_score || 0).toFixed(1)} · Reputation {Number(item.requesterProfile?.reputation_score || 0).toFixed(1)}</Text></View>
+                            <Text style={styles.postTitle}>{item.title}</Text>
+                            {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
+                            <Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()}</Text>
+                            {canAccept ? <TouchableOpacity style={styles.acceptGlass} onPress={() => acceptFavorRequest(item.id)} disabled={busy}><Text style={styles.acceptText}>Accept Task · 10 km</Text></TouchableOpacity> : null}
+                            {item.status === 'open' && !isMine && !canAccept ? <Text style={styles.postDistance}>10 km ke andar location enable karke accept karein.</Text> : null}
+                            {(item.status === 'accepted' || item.status === 'completed') && (isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => openChat(item)}><Text style={styles.secondaryText}>Open chat</Text></TouchableOpacity> : null}
+                            {item.status === 'accepted' && (isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}><Text style={styles.secondaryText}>Task complete</Text></TouchableOpacity> : null}
+                            {item.status === 'completed' && isMine && !ratedRequestIds.includes(item.id) ? (
+                              <View style={{ marginTop: 10 }}>
+                                {[{key:'bodyLanguage',label:'Body Language'},{key:'style',label:'Style'},{key:'reputation',label:'Reputation'}].map(category => (
+                                  <View key={category.key} style={{ marginTop: 7 }}>
+                                    <Text style={styles.label}>{category.label}</Text>
+                                    <View style={{ flexDirection:'row' }}>{[1,2,3,4,5].map(star => <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({...current,[category.key]:star}))} style={{padding:6}}><Text style={{color:star<=ratingDraft[category.key]?'#D6BD8A':'#858A95',fontSize:24}}>★</Text></TouchableOpacity>)}</View>
+                                  </View>
+                                ))}
+                                <TouchableOpacity style={styles.acceptGlass} onPress={() => submitFavorRating(item)} disabled={busy}><Text style={styles.acceptText}>Submit rating</Text></TouchableOpacity>
+                              </View>
+                            ) : null}
+                            {item.status === 'completed' && isAcceptedByMe ? <Text style={styles.badgeText}>Task completed · rating pending from creator</Text> : null}
+                          </View>
+                        );
+                      })}
+                    </>
+                  )}
+                </>
+              ) : (
+                <View style={styles.mapCard}>
+                  <View style={styles.mapFrame}>
+                    <WebView originWhitelist={['*']} source={{ html: mapHtml }} javaScriptEnabled domStorageEnabled onMessage={handleMapMessage} style={styles.map} />
+                  </View>
+                </View>
+              )}
+            </View>
+
               <Text style={styles.subheading}>Signed in as {session?.user?.email || 'your account'}.</Text>
               <View style={styles.reputationPanel}>
                 <Text style={styles.reputationHeadline}>Reputation Score · {Number(profileReputation?.overall_reputation_score || 0).toFixed(2)} / 5 ★</Text>
@@ -754,7 +852,7 @@ export default function App() {
 
             </View>
           )}
-          <Text style={styles.footer}>A small favour can make a big difference.</Text>
+
         </ScrollView>
         {screen === 'home' ? (
           <View style={styles.bottomNav}>
@@ -799,6 +897,7 @@ export default function App() {
                 <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="What help do you need?" placeholderTextColor="#77808f" style={styles.input} maxLength={120} />
                 <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Add details" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
                 <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category: delivery, help..." placeholderTextColor="#77808f" style={styles.input} maxLength={40} />
+                <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>{coords ? 'Location ready' : 'Enable location'}</Text></TouchableOpacity>
                 <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
                   {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish help request</Text>}
                 </TouchableOpacity>
@@ -833,71 +932,77 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#0B0E14' },
-  flex: { flex: 1 },
-  container: { flexGrow: 1, padding: 18, paddingTop: Platform.OS === 'android' ? 20 : 24, paddingBottom: 24 },
-  brandRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 24, gap: 12 },
-  logo: { width: 46, height: 46, borderRadius: 16, backgroundColor: '#D6BD8A', alignItems: 'center', justifyContent: 'center' },
-  logoText: { color: '#0B0E14', fontSize: 25, fontWeight: '900' },
-  brand: { color: '#F4F0E8', fontSize: 25, fontWeight: '800', letterSpacing: 1.2 },
-  tagline: { color: '#A7A7AD', fontSize: 12, marginTop: 3, letterSpacing: 0.4 },
-  panel: { backgroundColor: 'rgba(255,255,255,0.045)', borderColor: 'rgba(255,255,255,0.18)', borderWidth: 1, borderRadius: 26, padding: 18 },
-  eyebrow: { color: '#D6BD8A', fontSize: 10, fontWeight: '800', letterSpacing: 2, marginBottom: 12 },
-  heading: { color: '#F4F0E8', fontSize: 29, fontWeight: '800', marginBottom: 8 },
-  subheading: { color: '#A7A7AD', fontSize: 14, lineHeight: 21, marginBottom: 22 },
-  label: { color: '#D8D3C8', fontSize: 13, fontWeight: '700', marginBottom: 8 },
-  input: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', backgroundColor: 'rgba(255,255,255,0.055)', color: '#F4F0E8', paddingHorizontal: 15, fontSize: 16, marginBottom: 14 },
-  primaryButton: { minHeight: 52, borderRadius: 17, backgroundColor: '#D6BD8A', alignItems: 'center', justifyContent: 'center', marginTop: 6, paddingHorizontal: 14 },
-  primaryText: { color: '#0B0E14', fontWeight: '900', fontSize: 15 },
-  link: { color: '#D6BD8A', textAlign: 'center', padding: 14, fontWeight: '700' },
-  footnote: { color: '#898B92', fontSize: 11, lineHeight: 16, marginTop: 14, textAlign: 'center' },
-  feedHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 8 },
-  multiline: { minHeight: 82, textAlignVertical: 'top', paddingTop: 12 },
-  postCard: { backgroundColor: 'rgba(255,255,255,0.055)', borderColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderRadius: 22, padding: 16, marginBottom: 13 },
-  reputationPanel: { backgroundColor: 'rgba(255,255,255,0.06)', borderColor: 'rgba(214,189,138,0.35)', borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 14 },
-  reputationHeadline: { color: '#D6BD8A', fontSize: 20, fontWeight: '900' },
-  reputationLine: { color: '#B6B0A3', fontSize: 12, lineHeight: 18, marginTop: 7 },
-  profileBadge: { color: '#D6BD8A', fontSize: 11, letterSpacing: 1.4, fontWeight: '900', marginTop: 7 },
-  postAuthor: { color: '#D8D3C8', fontSize: 12, fontWeight: '700', marginBottom: 8 },
-  mediaPreview: { marginTop: 10, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 14, padding: 8 },
-  mediaPreviewImage: { width: '100%', height: 180, borderRadius: 12 },
-  feedImage: { width: '100%', height: 220, borderRadius: 16, marginTop: 12, backgroundColor: 'rgba(255,255,255,0.08)' },
-  videoCard: { minHeight: 150, borderRadius: 16, marginTop: 12, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
-  videoText: { color: '#D6BD8A', fontWeight: '800', fontSize: 16 },
-  postMeta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  postCategory: { color: '#D6BD8A', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
-  postDistance: { color: '#A7A7AD', fontSize: 11 },
-  postTitle: { color: '#F4F0E8', fontSize: 17, fontWeight: '800', marginBottom: 7 },
-  postDate: { color: '#777B85', fontSize: 10, marginTop: 10 },
-  infoCard: { backgroundColor: 'rgba(255,255,255,0.045)', borderColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderRadius: 22, padding: 16, marginBottom: 15 },
-  infoTitle: { color: '#F4F0E8', fontSize: 17, fontWeight: '800', marginBottom: 8 },
-  infoText: { color: '#A7A7AD', fontSize: 13, lineHeight: 20 },
-  coordinates: { color: '#D6BD8A', fontSize: 12, marginTop: 8 },
-  switchRow: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 16, padding: 4, marginTop: 4, marginBottom: 14 },
-  switchButton: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  switchActive: { backgroundColor: '#D6BD8A' },
-  switchText: { color: '#A7A7AD', fontWeight: '700' },
-  switchTextActive: { color: '#0B0E14' },
-  mapCard: { backgroundColor: 'rgba(255,255,255,0.045)', borderColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderRadius: 22, padding: 13, marginBottom: 14 },
-  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.14)', marginVertical: 16 },
-  mapFrame: { height: 360, borderRadius: 16, overflow: 'hidden', marginTop: 12, backgroundColor: '#0B0E14' },
-  map: { flex: 1, backgroundColor: '#0B0E14' },
-  secondaryButton: { minHeight: 48, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', justifyContent: 'center', marginTop: 5 },
-  secondaryText: { color: '#E7E2D8', fontWeight: '700' },
-  glassButton: { minHeight: 48, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center', marginTop: 7, marginBottom: 8 },
-  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingTop: 9, paddingBottom: Platform.OS === 'android' ? 10 : 16, paddingHorizontal: 10, backgroundColor: 'rgba(255,255,255,0.07)', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.18)' },
-  navButton: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, gap: 2 },
-  navIcon: { color: '#858790', fontSize: 21, fontWeight: '700' },
-  navLabel: { color: '#858790', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  navSelected: { color: '#D6BD8A' },
-  navPlus: { width: 34, height: 30, borderRadius: 12, backgroundColor: '#D6BD8A', alignItems: 'center', justifyContent: 'center' },
-  navPlusText: { color: '#0B0E14', fontSize: 25, fontWeight: '500', lineHeight: 29 },
-  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.65)' },
-  modalSheet: { maxHeight: '88%', padding: 20, paddingBottom: 28, backgroundColor: '#15171E', borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
-  modalHeadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 },
-  modalEyebrow: { color: '#D6BD8A', fontSize: 10, letterSpacing: 2, fontWeight: '900', marginBottom: 6 },
-  modalTitle: { color: '#F4F0E8', fontSize: 23, fontWeight: '900' },
-  closeButton: { width: 40, height: 40, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
-  closeText: { color: '#F4F0E8', fontSize: 27, lineHeight: 30 },
-  footer: { color: '#777B85', textAlign: 'center', fontSize: 11, marginTop: 22 },
+  safe:{flex:1,backgroundColor:'#0B0E14',paddingTop:Platform.OS==='android'?(StatusBar.currentHeight||0):0},
+  flex:{flex:1},
+  container:{flexGrow:1,paddingHorizontal:16,paddingTop:12,paddingBottom:12},
+  homeShell:{flex:1},
+  karmicHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:18,gap:7},
+  headerBrand:{flexDirection:'row',alignItems:'center',gap:8},
+  logo:{width:30,height:30,borderRadius:10,backgroundColor:'rgba(255,255,255,0.1)',borderWidth:1,borderColor:'rgba(255,255,255,0.2)',alignItems:'center',justifyContent:'center'},
+  logoText:{color:'#D6BD8A',fontSize:18,fontWeight:'900'},
+  brand:{color:'#F4F0E8',fontSize:22,fontWeight:'800',letterSpacing:0.3},
+  locationPill:{borderRadius:12,paddingHorizontal:10,paddingVertical:8,backgroundColor:'rgba(255,255,255,0.08)',borderWidth:1,borderColor:'rgba(255,255,255,0.18)'},
+  locationPillText:{color:'#D8D3C8',fontSize:10,fontWeight:'700'},
+  headerIcon:{width:30,height:34,alignItems:'center',justifyContent:'center'},
+  headerIconText:{color:'#D8D3C8',fontSize:24},
+  searchInput:{backgroundColor:'rgba(255,255,255,0.06)',borderColor:'rgba(255,255,255,0.18)',borderWidth:1,borderRadius:14,color:'#F4F0E8',paddingHorizontal:14,height:46,marginBottom:12},
+  feedTabs:{height:48,flexDirection:'row',backgroundColor:'rgba(255,255,255,0.08)',borderColor:'rgba(255,255,255,0.16)',borderWidth:1,borderRadius:14,padding:4,marginBottom:18},
+  feedTab:{flex:1,alignItems:'center',justifyContent:'center',borderRadius:10},
+  feedTabActive:{backgroundColor:'rgba(255,255,255,0.17)',borderWidth:1,borderColor:'rgba(255,255,255,0.2)'},
+  feedTabText:{color:'#9397A0',fontWeight:'700',fontSize:14},
+  feedTabTextActive:{color:'#F4F0E8'},
+  postCard:{backgroundColor:'rgba(255,255,255,0.075)',borderColor:'rgba(255,255,255,0.17)',borderWidth:1,borderRadius:22,padding:14,marginBottom:14},
+  authorRow:{flexDirection:'row',alignItems:'center',gap:9,marginBottom:9},
+  avatar:{width:40,height:40,borderRadius:20,backgroundColor:'#252A34'},
+  avatarFallback:{width:40,height:40,borderRadius:20,backgroundColor:'rgba(214,189,138,0.2)',borderWidth:1,borderColor:'rgba(214,189,138,0.4)',alignItems:'center',justifyContent:'center'},
+  avatarInitial:{color:'#EAD8B0',fontSize:17,fontWeight:'800'},
+  authorDetails:{flex:1},
+  postAuthor:{color:'#F4F0E8',fontSize:14,fontWeight:'800'},
+  badgeText:{color:'#D6BD8A',fontSize:10,marginTop:3,fontWeight:'700'},
+  postDistance:{color:'#A7A7AD',fontSize:11},
+  scorePill:{alignSelf:'flex-start',paddingHorizontal:10,paddingVertical:6,borderRadius:10,backgroundColor:'rgba(255,255,255,0.09)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)',marginBottom:10},
+  scoreText:{color:'#B7BBC3',fontSize:10,fontWeight:'600'},
+  postTitle:{color:'#F4F0E8',fontSize:16,fontWeight:'800',marginTop:4,marginBottom:6},
+  infoText:{color:'#C0C2C8',fontSize:13,lineHeight:19},
+  feedImage:{width:'100%',height:200,borderRadius:15,marginTop:12,backgroundColor:'#202630'},
+  videoCard:{height:160,borderRadius:15,marginTop:12,backgroundColor:'rgba(255,255,255,0.08)',alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'rgba(255,255,255,0.18)'},
+  videoText:{color:'#D6BD8A',fontWeight:'800',fontSize:15},
+  postDate:{color:'#858A95',fontSize:10,marginTop:10},
+  acceptGlass:{minHeight:44,paddingHorizontal:16,borderRadius:13,borderWidth:1,borderColor:'rgba(111,226,231,0.75)',backgroundColor:'rgba(93,205,213,0.16)',alignItems:'center',justifyContent:'center',marginTop:10},
+  acceptText:{color:'#DFFBFC',fontWeight:'800',fontSize:13},
+  label:{color:'#D8D3C8',fontSize:12,fontWeight:'700',marginTop:6},
+  mapCard:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.16)',borderWidth:1,borderRadius:22,padding:10},
+  mapFrame:{height:460,borderRadius:16,overflow:'hidden',backgroundColor:'#0B0E14'},
+  map:{flex:1,backgroundColor:'#0B0E14'},
+  bottomNav:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',paddingTop:8,paddingBottom:Platform.OS==='android'?10:16,paddingHorizontal:10,backgroundColor:'rgba(255,255,255,0.08)',borderTopWidth:1,borderTopColor:'rgba(255,255,255,0.18)'},
+  navButton:{flex:1,alignItems:'center',justifyContent:'center',minHeight:48,gap:2},
+  navIcon:{color:'#858790',fontSize:21,fontWeight:'700'},
+  navLabel:{color:'#858790',fontSize:10,fontWeight:'700'},
+  navSelected:{color:'#D6BD8A'},
+  navPlus:{width:36,height:32,borderRadius:12,backgroundColor:'rgba(92,210,220,0.2)',borderWidth:1,borderColor:'rgba(111,226,231,0.7)',alignItems:'center',justifyContent:'center'},
+  navPlusText:{color:'#D6BD8A',fontSize:25,fontWeight:'500',lineHeight:29},
+  modalBackdrop:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,0.68)'},
+  modalSheet:{maxHeight:'90%',padding:20,paddingBottom:28,backgroundColor:'#151922',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'rgba(255,255,255,0.18)'},
+  modalHeadingRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:18},
+  modalEyebrow:{color:'#D6BD8A',fontSize:10,letterSpacing:2,fontWeight:'900',marginBottom:6},
+  modalTitle:{color:'#F4F0E8',fontSize:22,fontWeight:'900'},
+  closeButton:{width:40,height:40,borderRadius:14,backgroundColor:'rgba(255,255,255,0.08)',borderWidth:1,borderColor:'rgba(255,255,255,0.18)',alignItems:'center',justifyContent:'center'},
+  closeText:{color:'#F4F0E8',fontSize:27,lineHeight:30},
+  input:{minHeight:50,borderRadius:15,borderWidth:1,borderColor:'rgba(255,255,255,0.18)',backgroundColor:'rgba(255,255,255,0.055)',color:'#F4F0E8',paddingHorizontal:14,fontSize:15,marginBottom:12},
+  multiline:{minHeight:82,textAlignVertical:'top',paddingTop:12},
+  primaryButton:{minHeight:50,borderRadius:16,backgroundColor:'#D6BD8A',alignItems:'center',justifyContent:'center',marginTop:7,paddingHorizontal:14},
+  primaryText:{color:'#0B0E14',fontWeight:'900',fontSize:14},
+  secondaryText:{color:'#E7E2D8',fontWeight:'700'},
+  glassButton:{minHeight:46,borderRadius:14,borderWidth:1,borderColor:'rgba(255,255,255,0.18)',backgroundColor:'rgba(255,255,255,0.08)',alignItems:'center',justifyContent:'center',marginTop:7,marginBottom:8},
+  link:{color:'#D6BD8A',textAlign:'center',padding:12,fontWeight:'700'},
+  divider:{height:1,backgroundColor:'rgba(255,255,255,0.14)',marginVertical:16},
+  reputationPanel:{backgroundColor:'rgba(255,255,255,0.06)',borderColor:'rgba(214,189,138,0.35)',borderWidth:1,borderRadius:20,padding:16,marginBottom:14},
+  reputationHeadline:{color:'#D6BD8A',fontSize:20,fontWeight:'900'},
+  reputationLine:{color:'#B6B0A3',fontSize:12,lineHeight:18,marginTop:7},
+  profileBadge:{color:'#D6BD8A',fontSize:11,letterSpacing:1.4,fontWeight:'900',marginTop:7},
+  footnote:{color:'#898B92',fontSize:11,lineHeight:16,marginTop:14,textAlign:'center'},
+  panel:{backgroundColor:'rgba(255,255,255,0.045)',borderColor:'rgba(255,255,255,0.18)',borderWidth:1,borderRadius:26,padding:18},
+  heading:{color:'#F4F0E8',fontSize:27,fontWeight:'800',marginBottom:8},
+  subheading:{color:'#A7A7AD',fontSize:14,lineHeight:21,marginBottom:22},
+  footer:{color:'#777B85',textAlign:'center',fontSize:11,marginTop:22},
 });
