@@ -573,9 +573,10 @@ export default function App() {
   }
 
   const mapHtml = useMemo(() => {
-    const postPins = posts.filter(post => post.latitude != null && post.longitude != null && Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)))
+    const isNearby = item => !coords || distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25;
+    const postPins = posts.filter(post => post.latitude != null && post.longitude != null && Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)) && isNearby(post))
       .map(post => ({ type: 'post', id: post.id, lat: Number(post.latitude), lng: Number(post.longitude) }));
-    const requestPins = favorRequests.filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)))
+    const requestPins = favorRequests.filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && isNearby(item))
       .map(item => ({ type: 'request', id: item.id, lat: Number(item.latitude), lng: Number(item.longitude) }));
     const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords }).replace(/</g, '\\u003c');
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
