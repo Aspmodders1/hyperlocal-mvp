@@ -72,6 +72,8 @@ export default function App() {
   const [chatDraft, setChatDraft] = useState('');
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
   const [profileReputation, setProfileReputation] = useState(null);
+  const [profileName, setProfileName] = useState('');
+  const [profileActivity, setProfileActivity] = useState({ completedCount: 0, recent: [] });
   const [ratingDraft, setRatingDraft] = useState({ bodyLanguage: 5, style: 5, reputation: 5 });
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
   const [pendingRatings, setPendingRatings] = useState([]);
@@ -115,8 +117,27 @@ export default function App() {
       id: user.id, email: user.email || null,
     }, { onConflict: 'id' });
     if (error) console.warn('Profile setup:', error.message);
+    const { data: userProfile } = await supabase.from('users').select('display_name').eq('id', user.id).maybeSingle();
+    setProfileName(userProfile?.display_name || user.email?.split('@')[0] || 'Community member');
     const { data: reputationData } = await supabase.rpc('get_user_reputation', { target_user_id: user.id });
     setProfileReputation(reputationData?.[0] || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
+  }
+
+  async function loadProfileSummary(userId = session?.user?.id) {
+    if (!userId) return;
+    const [countResult, recentResult] = await Promise.all([
+      supabase.from('favor_requests').select('id', { count: 'exact', head: true })
+        .eq('status', 'completed').or('requester_id.eq.' + userId + ',accepted_by.eq.' + userId),
+      supabase.from('favor_requests').select('id,title,completed_at')
+        .eq('status', 'completed').or('requester_id.eq.' + userId + ',accepted_by.eq.' + userId)
+        .order('completed_at', { ascending: false }).limit(3),
+    ]);
+    if (countResult.error) console.warn('Profile activity count:', countResult.error.message);
+    if (recentResult.error) console.warn('Profile activity history:', recentResult.error.message);
+    setProfileActivity({
+      completedCount: countResult.count || 0,
+      recent: recentResult.data || [],
+    });
   }
 
   async function submitPasswordAuth() {
@@ -823,7 +844,7 @@ export default function App() {
               <View style={styles.navPlus}><Text style={styles.navPlusText}>＋</Text></View>
               <Text style={styles.navLabel}>Create</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => setProfileVisible(true)}>
+            <TouchableOpacity style={styles.navButton} onPress={() => { setProfileVisible(true); loadProfileSummary(); }}>
               <Text style={styles.navIcon}>◉</Text>
               <Text style={styles.navLabel}>Profile</Text>
             </TouchableOpacity>
@@ -893,20 +914,49 @@ export default function App() {
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
               <View style={styles.modalHeadingRow}>
-                <View><Text style={styles.modalEyebrow}>YOUR KARMIC ID</Text><Text style={styles.modalTitle}>Profile & reputation</Text></View>
+                <View><Text style={styles.modalEyebrow}>KARMIC PROFILE</Text><Text style={styles.modalTitle}>Your profile</Text></View>
                 <TouchableOpacity onPress={() => setProfileVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
               </View>
-              <Text style={styles.infoText}>{session?.user?.email || 'Community member'}</Text>
-              <View style={styles.reputationPanel}>
-                <Text style={styles.reputationHeadline}>{Number(profileReputation?.overall_reputation_score || 0).toFixed(2)} / 5 ★</Text>
-                <Text style={styles.profileBadge}>{reputationBadge(profileReputation)}</Text>
-                <Text style={styles.reputationLine}>Body Language  {Number(profileReputation?.body_language_score || 0).toFixed(2)} / 5</Text>
-                <Text style={styles.reputationLine}>Style  {Number(profileReputation?.style_score || 0).toFixed(2)} / 5</Text>
-                <Text style={styles.reputationLine}>Reputation  {Number(profileReputation?.reputation_score || 0).toFixed(2)} / 5</Text>
-                <Text style={styles.footnote}>{profileReputation?.rating_count || 0} completed-task ratings</Text>
-              </View>
-              <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {locationText}</Text></TouchableOpacity>
-              <TouchableOpacity style={styles.primaryButton} onPress={() => { setProfileVisible(false); signOut(); }} disabled={busy}><Text style={styles.primaryText}>Sign out</Text></TouchableOpacity>
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
+                <View style={styles.profileIdentity}>
+                  <View style={styles.profileAvatar}><Text style={styles.profileAvatarText}>{(profileName || 'K').trim().charAt(0).toUpperCase()}</Text></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.profileName}>{profileName || 'Community member'}</Text>
+                    <Text style={styles.profileId}>ID · {session?.user?.id ? session.user.id.slice(0, 8).toUpperCase() : '—'}</Text>
+                  </View>
+                </View>
+                <View style={styles.profileScoreCard}>
+                  <View style={styles.profileScoreTop}>
+                    <View><Text style={styles.profileSectionLabel}>OVERALL RATING</Text><Text style={styles.reputationHeadline}>{Number(profileReputation?.overall_reputation_score || 0).toFixed(1)} <Text style={styles.profileOutOf}>/ 5 ★</Text></Text></View>
+                    <Text style={styles.profileBadge}>{reputationBadge(profileReputation)}</Text>
+                  </View>
+                  <View style={styles.profileCategoryRow}>
+                    <View style={styles.profileCategoryPill}><Text style={styles.profileCategoryLabel}>Body Language</Text><Text style={styles.profileCategoryScore}>{Number(profileReputation?.body_language_score || 0).toFixed(1)}</Text></View>
+                    <View style={styles.profileCategoryPill}><Text style={styles.profileCategoryLabel}>Style</Text><Text style={styles.profileCategoryScore}>{Number(profileReputation?.style_score || 0).toFixed(1)}</Text></View>
+                    <View style={styles.profileCategoryPill}><Text style={styles.profileCategoryLabel}>Reputation</Text><Text style={styles.profileCategoryScore}>{Number(profileReputation?.reputation_score || 0).toFixed(1)}</Text></View>
+                  </View>
+                  <Text style={styles.profileRatingsCount}>{profileReputation?.rating_count || 0} ratings received</Text>
+                </View>
+                <View style={styles.profileActivityRow}>
+                  <View style={styles.profileActivityPill}><Text style={styles.profileActivityValue}>{profileActivity.completedCount}</Text><Text style={styles.profileActivityLabel}>Completed tasks</Text></View>
+                  <View style={styles.profileActivityPill}><Text style={styles.profileActivityValue}>{profileReputation?.rating_count || 0}</Text><Text style={styles.profileActivityLabel}>Ratings received</Text></View>
+                </View>
+                <View style={styles.profileHistory}>
+                  <Text style={styles.profileHistoryTitle}>Recent activity</Text>
+                  {profileActivity.recent.length ? profileActivity.recent.map(item => (
+                    <View key={item.id} style={styles.profileHistoryItem}>
+                      <View style={styles.profileHistoryDot} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.profileHistoryName} numberOfLines={1}>{item.title || 'Completed favour'}</Text>
+                        <Text style={styles.profileHistoryDate}>{item.completed_at ? new Date(item.completed_at).toLocaleDateString() : 'Completed'}</Text>
+                      </View>
+                      <Text style={styles.profileHistoryStatus}>Completed</Text>
+                    </View>
+                  )) : <Text style={styles.profileHistoryEmpty}>No completed activity yet.</Text>}
+                </View>
+                <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {locationText}</Text></TouchableOpacity>
+                <TouchableOpacity style={styles.primaryButton} onPress={() => { setProfileVisible(false); signOut(); }} disabled={busy}><Text style={styles.primaryText}>Sign out</Text></TouchableOpacity>
+              </ScrollView>
             </View>
           </View>
         </Modal>
@@ -1010,6 +1060,32 @@ const styles = StyleSheet.create({
   closeText:{color:'#F5F7FA',fontSize:27,lineHeight:30},
   multiline:{minHeight:82,textAlignVertical:'top',paddingTop:12},
   divider:{height:1,backgroundColor:'rgba(255,255,255,0.12)',marginVertical:16},
+  profileIdentity:{flexDirection:'row',alignItems:'center',gap:12,marginBottom:16},
+  profileAvatar:{width:48,height:48,borderRadius:24,backgroundColor:'rgba(52,211,153,0.14)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)',alignItems:'center',justifyContent:'center'},
+  profileAvatarText:{color:'#34D399',fontSize:20,fontWeight:'900'},
+  profileName:{color:'#F5F7FA',fontSize:17,fontWeight:'800'},
+  profileId:{color:'#8995A2',fontSize:11,marginTop:4,letterSpacing:0.5},
+  profileScoreCard:{backgroundColor:'rgba(255,255,255,0.06)',borderColor:'rgba(255,255,255,0.13)',borderWidth:1,borderRadius:17,padding:14,marginBottom:12},
+  profileScoreTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:13},
+  profileSectionLabel:{color:'#8995A2',fontSize:9,fontWeight:'800',letterSpacing:1.1,marginBottom:5},
+  profileOutOf:{color:'#8995A2',fontSize:12,fontWeight:'600'},
+  profileCategoryRow:{flexDirection:'row',gap:6},
+  profileCategoryPill:{flex:1,minHeight:62,borderRadius:12,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.10)',padding:8,justifyContent:'space-between'},
+  profileCategoryLabel:{color:'#A7B1BC',fontSize:9,fontWeight:'700'},
+  profileCategoryScore:{color:'#34D399',fontSize:17,fontWeight:'900',marginTop:5},
+  profileRatingsCount:{color:'#8995A2',fontSize:10,marginTop:11},
+  profileActivityRow:{flexDirection:'row',gap:9,marginBottom:15},
+  profileActivityPill:{flex:1,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)',borderRadius:14,padding:12},
+  profileActivityValue:{color:'#F5F7FA',fontSize:20,fontWeight:'900'},
+  profileActivityLabel:{color:'#A7B1BC',fontSize:10,marginTop:4},
+  profileHistory:{marginBottom:12},
+  profileHistoryTitle:{color:'#F5F7FA',fontSize:13,fontWeight:'800',marginBottom:6},
+  profileHistoryItem:{flexDirection:'row',alignItems:'center',gap:9,paddingVertical:10,borderBottomWidth:1,borderBottomColor:'rgba(255,255,255,0.07)'},
+  profileHistoryDot:{width:7,height:7,borderRadius:4,backgroundColor:'#34D399'},
+  profileHistoryName:{color:'#D8E2E8',fontSize:12,fontWeight:'700'},
+  profileHistoryDate:{color:'#8995A2',fontSize:10,marginTop:3},
+  profileHistoryStatus:{color:'#34D399',fontSize:10,fontWeight:'700'},
+  profileHistoryEmpty:{color:'#8995A2',fontSize:11,paddingVertical:12},
   reputationPanel:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:16,marginBottom:14},
   reputationHeadline:{color:'#34D399',fontSize:20,fontWeight:'900'},
   profileBadge:{color:'#34D399',fontSize:11,letterSpacing:1.4,fontWeight:'900',marginTop:7},
