@@ -586,7 +586,7 @@ export default function App() {
   }
 
   const mapHtml = useMemo(() => {
-    const isNearby = item => !coords || distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25;
+    const isNearby = item => !!coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25;
     const postPins = posts.filter(post => post.latitude != null && post.longitude != null && Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)) && isNearby(post))
       .map(post => ({ type: 'post', id: post.id, lat: Number(post.latitude), lng: Number(post.longitude) }));
     const requestPins = favorRequests.filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && isNearby(item))
@@ -600,6 +600,7 @@ export default function App() {
     const source = selectedMapPin.type === 'post' ? posts : favorRequests;
     return source.find(item => String(item.id) === String(selectedMapPin.id)) || null;
   }, [selectedMapPin, posts, favorRequests]);
+  const nearbyMapItemCount = coords ? [...posts, ...favorRequests].filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25).length : 0;
   const selectedMapProfile = selectedMapPin?.type === 'request'
     ? selectedMapItem?.requesterProfile : selectedMapItem?.profile;
   const selectedMapDistance = selectedMapItem && coords
@@ -791,7 +792,7 @@ export default function App() {
                         </View>
                       ) : null}
                     </View>
-                  ) : (posts.length + favorRequests.length === 0 ? <Text style={styles.mapHint}>No active pins</Text> : null)}
+                  ) : <Text style={styles.mapHint}>{!coords ? 'Enable location to see nearby posts and requests' : nearbyMapItemCount ? 'Tap a pin to preview details' : 'No nearby posts or requests yet'}</Text>}
                 </View>
               )}
             </View>
