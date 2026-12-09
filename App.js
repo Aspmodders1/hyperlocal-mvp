@@ -74,6 +74,7 @@ export default function App() {
         setScreen('home');
         ensureProfile(data.session.user);
         loadFeed();
+        loadMilestone4();
       }
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -81,7 +82,7 @@ export default function App() {
       setSession(nextSession);
       if (nextSession) {
         setScreen('home');
-        setTimeout(() => { ensureProfile(nextSession.user); loadFeed(); }, 0);
+        setTimeout(() => { ensureProfile(nextSession.user); loadFeed(); loadMilestone4(); }, 0);
       } else {
         setScreen('login');
       }
