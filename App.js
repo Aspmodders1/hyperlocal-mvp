@@ -63,46 +63,55 @@ export default function App() {
       id: user.id,
       email: user.email || null,
     }, { onConflict: 'id' });
-    if (error) console.warn('Profile setup:', error.message);
+    if (error) {
+      console.warn('Profile setup:', error.message);
+      Alert.alert('Profile setup failed', error.message);
+    }
   }
 
   async function sendCode() {
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      Alert.alert('Enter your email', 'Please enter a valid email address.');
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      Alert.alert('Email check karein', 'Sahi email address enter karein.');
       return;
     }
     setBusy(true);
-    const { error } = await supabase.auth.signInWithOtp({
-      email: cleanEmail,
-      options: { shouldCreateUser: true },
-    });
-    setBusy(false);
-    if (error) Alert.alert('Could not send code', error.message);
-    else {
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: cleanEmail,
+        options: { shouldCreateUser: true },
+      });
+      if (error) throw error;
       setEmail(cleanEmail);
+      setOtp('');
       setScreen('verify');
-      Alert.alert('Check your email', 'Enter the 6-digit code sent to your inbox.');
+      Alert.alert('Email check karein', 'Aapke inbox me login code bheja gaya hai.');
+    } catch (error) {
+      Alert.alert('Code nahi bheja gaya', error?.message || 'Internet connection check karke dobara try karein.');
+    } finally {
+      setBusy(false);
     }
   }
 
   async function verifyCode() {
-    if (otp.trim().length < 6) {
-      Alert.alert('Enter the code', 'Please enter the 6-digit email code.');
+    const token = otp.trim();
+    if (!/^\d{6}$/.test(token)) {
+      Alert.alert('Code check karein', 'Email me mila hua 6-digit code enter karein.');
       return;
     }
     setBusy(true);
-    const { data, error } = await supabase.auth.verifyOtp({
-      email: email.trim().toLowerCase(),
-      token: otp.trim(),
-      type: 'email',
-    });
-    setBusy(false);
-    if (error) Alert.alert('Verification failed', error.message);
-    else if (data.session) {
-      setSession(data.session);
-      setScreen('home');
-      await ensureProfile(data.session.user);
+    try {
+      const { error } = await supabase.auth.verifyOtp({
+        email: email.trim().toLowerCase(),
+        token,
+        type: 'email',
+      });
+      if (error) throw error;
+      // The auth-state listener switches to Home and creates the profile.
+    } catch (error) {
+      Alert.alert('Verification failed', error?.message || 'Code dobara check karein.');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -136,14 +145,17 @@ export default function App() {
 
   async function signOut() {
     setBusy(true);
-    const { error } = await supabase.auth.signOut();
-    setBusy(false);
-    if (error) Alert.alert('Sign out failed', error.message);
-    setSession(null);
-    setScreen('login');
-    setOtp('');
-    setCoords(null);
-    setLocationText('Location not enabled');
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      setOtp('');
+      setCoords(null);
+      setLocationText('Location not enabled');
+    } catch (error) {
+      Alert.alert('Sign out failed', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
