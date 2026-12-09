@@ -61,7 +61,7 @@ jobs:
       - name: Download completed APK
         run: |
           npx --yes eas-cli@latest build:download --build-id "$(cat eas-build-id.txt)" --non-interactive
-          APK_PATH="$(find . -type f -name '*.apk' -not -path './node_modules/*' | head -n 1)"
+          APK_PATH="$(find /tmp/runner -type f -name '*.apk' 2>/dev/null | head -n 1)"
           if [ -z "$APK_PATH" ]; then
             echo "::error::EAS build completed but no APK file was downloaded."
             exit 1
