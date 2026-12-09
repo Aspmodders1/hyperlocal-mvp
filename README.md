@@ -1,56 +1,60 @@
-# Hyperlocal MVP — Milestones 1–3
+# Hyperlocal MVP — Milestones 1–4
 
-Expo React Native app with Supabase email/password authentication, optional foreground location, a nearby community feed, and an interactive map.
+Expo React Native app with Supabase email/password authentication, optional foreground location, nearby community feed, interactive map, and local favor requests/broadcasts.
 
 ## Stack
 - Expo SDK 54 / React Native
-- Supabase Auth + Postgres
+- Supabase Auth + Postgres with Row Level Security
 - Expo Location
 - React Native WebView
-- Leaflet + OpenStreetMap tiles (free map approach)
+- Leaflet + OpenStreetMap tiles
 
 ## Authentication
-- Create an account with email + password.
-- Sign in with email + password.
+- Create an account and sign in with email + password.
 - Password must contain at least 8 characters.
-- If Supabase email confirmation is enabled, a new account must confirm its email before its first sign-in.
-- Email OTP is not required for the app flow.
+- If Supabase email confirmation is enabled, a new account must confirm its email before first sign-in.
 
 ## Milestone 2 — Nearby feed
 - Reads active posts from `public.local_posts`.
 - With GPS enabled, displays posts within 10 km, nearest first.
-- Without GPS, displays the latest active posts.
-- Signed-in users can publish text posts with a title, description and category.
-- Publishing requires location permission.
+- Signed-in users can publish text posts with title, description and category.
 
 ## Milestone 3 — Interactive map
-- Feed and Map View tabs are included.
-- Active posts with valid latitude/longitude appear as map pins.
-- Tapping a pin opens the post details in the app.
-- The user's location is shown with a separate marker after location permission is granted.
-- Uses Leaflet and OpenStreetMap tiles; no Google Maps API key is required.
-- Internet is required to load the map library and map tiles. OpenStreetMap tile usage is subject to its public tile usage policy; attribution is displayed in the map.
+- Feed and Map View tabs.
+- Active posts with coordinates appear as pins; tapping a pin opens post details.
+- Uses Leaflet and OpenStreetMap tiles; internet required.
+
+## Milestone 4 — “Mujhe Yeh Chahiye” and local broadcast
+- Create a favor/delivery/help request with title, details, category and mandatory latitude/longitude.
+- GPS fills the request coordinates automatically; latitude/longitude can also be entered manually.
+- Requests move through `open`, `accepted`, and `completed`.
+- Nearby authenticated users can accept an open request. Acceptance is atomic and only one helper can win.
+- Requester or accepted helper can mark an accepted request completed.
+- Local broadcast messages require and store latitude/longitude.
+- Database Row Level Security restricts open requests and broadcasts to users whose saved profile GPS is within 10 km of the post coordinates. Direct message recipients also need to be within 10 km.
+- The database checks the radius; this is not just a client-side filter. A user must enable location and have latitude/longitude saved in their profile to receive nearby content.
+- Request owners and assigned helpers can still view their own/involved request records.
 
 ## Supabase
 Project URL: https://lcaeyihygysnmepghdud.supabase.co
 
-The app uses the Supabase **publishable** key in `App.js`. Never add a Supabase service-role or secret key to this repository.
+The app uses the Supabase publishable key in `App.js`. Never add a service-role or secret key to this repository.
 
 Tables used:
 - `public.users`
 - `public.local_posts`
+- `public.favor_requests`
+- `public.messages`
 
-RLS is enabled. Users can manage their own profile and posts; authenticated users can read active local posts. GPS is requested only after the user taps the location button.
-
-## Run in Expo Snack on Android
+## Run in Expo Snack
 1. Open https://snack.expo.dev/
 2. Create a blank Expo SDK 54 project.
-3. Paste the repository's `App.js` into Snack.
-4. Add the dependencies listed in `package.json`, including `react-native-webview`.
-5. Open in Expo Go and test password login, GPS permission, post publishing, map pins and pin details.
+3. Paste `App.js`.
+4. Add dependencies from `package.json`, including `react-native-webview`.
+5. Test authentication, GPS, post publishing, map pins, favor creation/acceptance/completion, and local broadcast visibility with two test accounts at different coordinates.
 
 ## Current limitations
-- Map pins are only shown for posts that have valid coordinates and are returned by the feed query (maximum 100 active posts).
-- Without GPS, the feed shows latest posts, not a strict 10 km radius.
-- Image/video uploads, favour acceptance and chat are not implemented yet.
-- Nearby filtering currently uses straight-line distance on the device; larger deployments should use a server-side geo query.
+- Map/feed queries are capped at 100 records.
+- GPS-based recipient visibility uses the last location saved to the user's profile; refresh location when moving.
+- Broadcast messages currently support text only. Media upload, request chat, and push notifications are not implemented.
+- Do not treat a user-entered request pin as proof of the user's current location; receiving radius is calculated from the recipient's saved GPS coordinates.
