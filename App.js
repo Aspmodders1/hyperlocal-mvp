@@ -65,8 +65,6 @@ export default function App() {
   const [requestTitle, setRequestTitle] = useState('');
   const [requestDescription, setRequestDescription] = useState('');
   const [requestCategory, setRequestCategory] = useState('delivery');
-  const [requestLat, setRequestLat] = useState('');
-  const [requestLon, setRequestLon] = useState('');
   const [favorRequests, setFavorRequests] = useState([]);
   const [broadcastText, setBroadcastText] = useState('');
   const [broadcasts, setBroadcasts] = useState([]);
@@ -334,39 +332,6 @@ export default function App() {
     }
   }
 
-  async function sendLocalBroadcast() {
-    const body = broadcastText.trim();
-    const latitude = Number(requestLat);
-    const longitude = Number(requestLon);
-    if (!body) {
-      Alert.alert('Message likhein', 'Local broadcast message khali nahi ho sakta.');
-      return;
-    }
-    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
-      Alert.alert('Location zaroori hai', 'GPS enable karein ya valid latitude/longitude enter karein.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const { error } = await supabase.from('messages').insert({
-        sender_id: session.user.id,
-        receiver_id: null,
-        body,
-        latitude,
-        longitude,
-        is_broadcast: true,
-      });
-      if (error) throw error;
-      setBroadcastText('');
-      Alert.alert('Local message bhej diya', 'Yeh message sirf 10 km ke andar ke users ko dikhega.');
-      await loadMilestone4();
-    } catch (error) {
-      Alert.alert('Message send nahi hua', error?.message || 'Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function acceptFavorRequest(requestId) {
     setBusy(true);
@@ -511,8 +476,6 @@ export default function App() {
         .eq('id', session.user.id);
       if (error) throw error;
       setCoords({ latitude, longitude });
-      setRequestLat(String(latitude));
-      setRequestLon(String(longitude));
       setLocationText('Location enabled');
       await loadFeed({ latitude, longitude });
       await loadMilestone4();
@@ -698,159 +661,7 @@ export default function App() {
               )}
             </View>
 
-              <Text style={styles.subheading}>Signed in as {session?.user?.email || 'your account'}.</Text>
-              <View style={styles.reputationPanel}>
-                <Text style={styles.reputationHeadline}>Reputation Score · {Number(profileReputation?.overall_reputation_score || 0).toFixed(2)} / 5 ★</Text>
-                <Text style={styles.reputationLine}>Body Language {Number(profileReputation?.body_language_score || 0).toFixed(2)} · Style {Number(profileReputation?.style_score || 0).toFixed(2)} · Reputation {Number(profileReputation?.reputation_score || 0).toFixed(2)}</Text>
-                <Text style={styles.footnote}>{profileReputation?.rating_count || 0} completed-task ratings · {reputationBadge(profileReputation)}</Text>
-              </View>
 
-              {viewMode === 'feed' && (
-              <View style={styles.infoCard}>
-                
-                <Text style={styles.infoTitle}>Mujhe Yeh Chahiye · Local help</Text>
-                <Text style={styles.infoText}>Requests sabhi signed-in users ko dikhengi. Accept sirf creator se 10 km ke andar ke users kar sakte hain.</Text>
-                <TouchableOpacity onPress={loadMilestone4}>
-                  <Text style={styles.link}>Refresh local requests & messages</Text>
-                </TouchableOpacity>
-                {milestone4Loading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 10 }} /> : null}
-                <Text style={styles.infoTitle}>Nearby active requests</Text>
-                {favorRequests.length === 0 ? <Text style={styles.infoText}>Abhi koi nearby open ya accepted request nahi hai.</Text> : null}
-                {favorRequests.map(item => {
-                  const isMine = item.requester_id === session?.user?.id;
-                  const isAcceptedByMe = item.accepted_by === session?.user?.id;
-                  return (
-                    <View key={item.id} style={styles.postCard}>
-                      <Text style={styles.postCategory}>{(item.category || 'general').toUpperCase()} · {(item.status || 'open').toUpperCase()}</Text>
-                      <Text style={styles.postTitle}>{item.title}</Text>
-                      {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
-                      <Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()}</Text>
-                      <Text style={styles.infoText}>Posted by {item.requesterProfile?.display_name || 'Community member'} · Reputation {Number(item.requesterProfile?.overall_reputation_score || 0).toFixed(2)} ★ · {reputationBadge(item.requesterProfile)}</Text>
-                      {item.status === 'open' && !isMine && coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 10 ? (
-                        <TouchableOpacity style={styles.primaryButton} onPress={() => acceptFavorRequest(item.id)} disabled={busy}>
-                          <Text style={styles.primaryText}>Accept request · within 10 km</Text>
-                        </TouchableOpacity>
-                      ) : null}
-                      {item.status === 'open' && !isMine && (!coords || distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) > 10) ? (
-                        <Text style={styles.postDistance}>Accept ke liye 10 km ke andar hona aur location enable karna zaroori hai.</Text>
-                      ) : null}
-                      {(item.status === 'accepted' || item.status === 'completed') && (isMine || isAcceptedByMe) ? (
-                        <TouchableOpacity style={styles.secondaryButton} onPress={() => openChat(item)}>
-                          <Text style={styles.secondaryText}>Open 1-on-1 Chat</Text>
-                        </TouchableOpacity>
-                      ) : null}
-                      {item.status === 'completed' && isMine && !ratedRequestIds.includes(item.id) ? (
-                        <View style={{ marginTop: 10 }}>
-                          <Text style={styles.infoText}>Helper ko rate karein:</Text>
-                          {[{ key: 'bodyLanguage', label: 'Body Language' }, { key: 'style', label: 'Style' }, { key: 'reputation', label: 'Reputation' }].map(category => (
-                            <View key={category.key} style={{ marginTop: 8 }}>
-                              <Text style={styles.label}>{category.label}</Text>
-                              <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
-                                {[1,2,3,4,5].map(star => (
-                                  <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({ ...current, [category.key]: star }))} style={{ padding: 7 }}>
-                                    <Text style={{ color: star <= ratingDraft[category.key] ? '#D6BD8A' : '#81838B', fontSize: 26 }}>★</Text>
-                                  </TouchableOpacity>
-                                ))}
-                              </View>
-                            </View>
-                          ))}
-                          <TouchableOpacity style={styles.primaryButton} onPress={() => submitFavorRating(item)} disabled={busy}>
-                            <Text style={styles.primaryText}>Submit 3-category rating</Text>
-                          </TouchableOpacity>
-                        </View>
-                      ) : null}
-                      {item.status === 'completed' && isAcceptedByMe ? <Text style={styles.infoText}>Task creator aapke completed task ke baad rating de sakta hai.</Text> : null}
-                      {item.status === 'completed' && ratedRequestIds.includes(item.id) ? (
-                        <Text style={styles.infoText}>Aap is request ke liye rating de chuke hain.</Text>
-                      ) : null}
-                      {item.status === 'accepted' && (isMine || isAcceptedByMe) ? (
-                        <TouchableOpacity style={styles.secondaryButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}>
-                          <Text style={styles.secondaryText}>Mark completed</Text>
-                        </TouchableOpacity>
-                      ) : null}
-                    </View>
-                  );
-                })}
-                {chatRequest ? (
-                  <View style={styles.postCard}>
-                    <Text style={styles.infoTitle}>1-on-1 Chat · {chatRequest.title}</Text>
-                    <Text style={styles.infoText}>Reputation {Number(chatPartnerRating?.overall_reputation_score || 0).toFixed(2)} ★ · Body {Number(chatPartnerRating?.body_language_score || 0).toFixed(2)} · Style {Number(chatPartnerRating?.style_score || 0).toFixed(2)} · Trust {Number(chatPartnerRating?.reputation_score || 0).toFixed(2)}</Text>
-                    <View style={{ maxHeight: 260 }}>
-                      <ScrollView nestedScrollEnabled>
-                        {chatMessages.map(message => (
-                          <View key={message.id} style={{ alignSelf: message.sender_id === session.user.id ? 'flex-end' : 'flex-start', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 12, padding: 10, marginVertical: 4, maxWidth: '88%' }}>
-                            <Text style={styles.infoText}>{message.body}</Text>
-                            <Text style={styles.postDate}>{new Date(message.created_at).toLocaleTimeString()}</Text>
-                          </View>
-                        ))}
-                      </ScrollView>
-                    </View>
-                    <TextInput value={chatDraft} onChangeText={setChatDraft}
-                      placeholder="Private message likhein..." placeholderTextColor="#81838B"
-                      style={styles.input} maxLength={4000} />
-                    <TouchableOpacity style={styles.primaryButton} onPress={sendChatMessage} disabled={busy}>
-                      <Text style={styles.primaryText}>Send private message</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => setChatRequest(null)}>
-                      <Text style={styles.link}>Chat band karein</Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : null}
-                <Text style={styles.infoTitle}>Nearby broadcasts</Text>
-                {broadcasts.length === 0 ? <Text style={styles.infoText}>Abhi koi local broadcast nahi hai.</Text> : null}
-                {broadcasts.map(message => (
-                  <View key={message.id} style={styles.postCard}>
-                    <Text style={styles.infoText}>{message.body}</Text>
-                    <Text style={styles.postDate}>{new Date(message.created_at).toLocaleString()}</Text>
-                  </View>
-                ))}
-              </View>
-
-              )}
-
-              {viewMode === 'map' ? (
-                <View style={styles.mapCard}>
-                  <Text style={styles.infoTitle}>Nearby posts on map</Text>
-                  <Text style={styles.infoText}>Pin par tap karein details dekhne ke liye. Map data OpenStreetMap se aata hai.</Text>
-                  <View style={styles.mapFrame}>
-                    <WebView
-                      originWhitelist={['*']}
-                      source={{ html: mapHtml }}
-                      javaScriptEnabled
-                      domStorageEnabled
-                      onMessage={handleMapMessage}
-                      style={styles.map}
-                    />
-                  </View>
-                  <Text style={styles.footnote}>© OpenStreetMap contributors · Free map tiles · Internet required</Text>
-                </View>
-              ) : (
-                <>
-                  <View style={styles.feedHeader}>
-                    <Text style={styles.infoTitle}>Community feed · all posts</Text>
-                    <TouchableOpacity onPress={() => loadFeed()}><Text style={styles.link}>Refresh</Text></TouchableOpacity>
-                  </View>
-                  {feedLoading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 18 }} /> : null}
-                  {!feedLoading && posts.length === 0 ? <Text style={styles.infoText}>Abhi koi post nahi hai. Pehli post aap share kar sakte hain.</Text> : null}
-                  {posts.map(post => (
-                    <View key={post.id} style={styles.postCard}>
-                      <View style={styles.postMeta}>
-                        <Text style={styles.postCategory}>{(post.category || 'general').toUpperCase()}</Text>
-                        {typeof post.distance === 'number' ? <Text style={styles.postDistance}>{post.distance.toFixed(1)} km away</Text> : null}
-                      </View>
-                      <Text style={styles.postAuthor}>{post.profile?.display_name || 'Community member'} · {reputationBadge(post.profile)}</Text>
-                      <Text style={styles.postTitle}>{post.title}</Text>
-                      {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
-                      <Text style={styles.reputationLine}>Reputation {Number(post.profile?.overall_reputation_score || 0).toFixed(2)} ★ · Body {Number(post.profile?.body_language_score || 0).toFixed(1)} · Style {Number(post.profile?.style_score || 0).toFixed(1)} · Trust {Number(post.profile?.reputation_score || 0).toFixed(1)}</Text>
-                      {post.media_type === 'image' && post.media_url ? <Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /> : null}
-                      {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => Linking.openURL(post.media_url)}><Text style={styles.videoText}>▶ Video dekhein</Text></TouchableOpacity> : null}
-                      <Text style={styles.postDate}>{new Date(post.created_at).toLocaleString()}</Text>
-                    </View>
-                  ))}
-                </>
-              )}
-
-            </View>
           )}
 
         </ScrollView>
