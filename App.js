@@ -708,9 +708,6 @@ export default function App() {
                 ))}
               </View>
 
-              <View style={styles.switchRow}>
-
-              </View>
               )}
 
               {viewMode === 'map' ? (
@@ -755,9 +752,6 @@ export default function App() {
                 </>
               )}
 
-              <TouchableOpacity style={styles.secondaryButton} onPress={signOut} disabled={busy}>
-                <Text style={styles.secondaryText}>Sign out</Text>
-              </TouchableOpacity>
             </View>
           )}
           <Text style={styles.footer}>A small favour can make a big difference.</Text>
@@ -795,6 +789,9 @@ export default function App() {
                 <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category" placeholderTextColor="#77808f" style={styles.input} maxLength={30} />
                 <TouchableOpacity style={styles.glassButton} onPress={choosePostMedia} disabled={busy}><Text style={styles.secondaryText}>＋ Add photo or video</Text></TouchableOpacity>
                 {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}</Text> : null}
+                <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
+                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish to Karmic</Text>}
+                </TouchableOpacity>
                 <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location to publish'}</Text></TouchableOpacity>
                 <View style={styles.divider} />
                 <Text style={styles.modalTitle}>Ask for a favour</Text>
