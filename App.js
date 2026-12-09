@@ -1014,7 +1014,20 @@ export default function App() {
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
             <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>UPDATES</Text><Text style={styles.modalTitle}>Notifications</Text></View><TouchableOpacity onPress={() => setNotificationsVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
-            <ScrollView style={{ maxHeight:420 }}>{notificationsLoading ? <ActivityIndicator color="#34D399" style={{ margin: 14 }} /> : notifications.map(item => <TouchableOpacity key={item.id} style={[styles.notificationRow, !item.read_at && styles.notificationUnread]} onPress={() => openNotification(item)}><View style={{flex:1}}><Text style={styles.postTitle}>{item.title}</Text><Text style={styles.infoText}>{item.body}</Text><Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()} · Tap to open</Text></View>{!item.read_at ? <View style={styles.unreadDot} /> : null</TouchableOpacity>)}{!notificationsLoading && !notifications.length ? <Text style={styles.emptyStateText}>No notifications yet</Text> : null}</ScrollView>
+            <ScrollView style={{ maxHeight:420 }}>
+              {notificationsLoading ? <ActivityIndicator color="#34D399" style={{ margin: 14 }} /> : null}
+              {!notificationsLoading && !notifications.length ? <Text style={styles.emptyStateText}>No notifications yet</Text> : null}
+              {!notificationsLoading ? notifications.map(item => (
+                <TouchableOpacity key={item.id} style={[styles.notificationRow, !item.read_at && styles.notificationUnread]} onPress={() => openNotification(item)}>
+                  <View style={{flex:1}}>
+                    <Text style={styles.postTitle}>{item.title}</Text>
+                    <Text style={styles.infoText}>{item.body}</Text>
+                    <Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()} · Tap to open</Text>
+                  </View>
+                  {!item.read_at ? <View style={styles.unreadDot} /> : null}
+                </TouchableOpacity>
+              )) : null}
+            </ScrollView>
           </View></View>
         </Modal>
         <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() => setProfileVisible(false)}>
