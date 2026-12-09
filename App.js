@@ -176,21 +176,31 @@ function AppContent() {
       const message = 'Kuch startup data load nahi hua: ' + failures.join(' | ');
       console.warn('[Karmic startup tasks]', message);
       setStartupError(message);
+    } else {
+      setStartupError(null);
     }
   }
 
   useEffect(() => {
     let mounted = true;
     let authSubscription = null;
+    let bootstrappedUserId = null;
+    const bootstrapSession = async activeSession => {
+      const userId = activeSession?.user?.id;
+      if (!userId || !mounted || bootstrappedUserId === userId) return;
+      // Avoid duplicate feed/profile queries from getSession + INITIAL_SESSION
+      // and avoid reloading everything for routine TOKEN_REFRESHED events.
+      bootstrappedUserId = userId;
+      setSession(activeSession);
+      setScreen('home');
+      await runStartupTasks(activeSession.user);
+    };
     const runSessionBootstrap = async () => {
       try {
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
         if (!mounted || !data?.session) return;
-        const activeSession = data.session;
-        setSession(activeSession);
-        setScreen('home');
-        await runStartupTasks(activeSession.user);
+        await bootstrapSession(data.session);
       } catch (error) {
         console.warn('[Karmic startup/session]', error?.stack || error?.message || error);
         if (mounted) setStartupError(error?.message || String(error));
@@ -201,19 +211,22 @@ function AppContent() {
     try {
       const { data: listener, error } = supabase.auth.onAuthStateChange((_event, nextSession) => {
         if (!mounted) return;
-        setSession(nextSession);
-        if (nextSession) {
-          setScreen('home');
-          setTimeout(() => {
-            if (!mounted) return;
-            runStartupTasks(nextSession.user).catch(error => {
-              console.warn('[Karmic auth listener]', error?.stack || error?.message || error);
-              if (mounted) setStartupError(error?.message || String(error));
-            });
-          }, 0);
-        } else {
+        if (!nextSession) {
+          bootstrappedUserId = null;
+          setSession(null);
           setScreen('login');
+          return;
         }
+        setSession(nextSession);
+        setScreen('home');
+        if (bootstrappedUserId === nextSession.user.id) return;
+        setTimeout(() => {
+          if (!mounted) return;
+          bootstrapSession(nextSession).catch(error => {
+            console.warn('[Karmic auth listener]', error?.stack || error?.message || error);
+            if (mounted) setStartupError(error?.message || String(error));
+          });
+        }, 0);
       });
       if (error) throw error;
       authSubscription = listener?.subscription || null;
