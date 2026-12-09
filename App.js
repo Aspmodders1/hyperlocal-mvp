@@ -322,6 +322,7 @@ export default function App() {
       if (error) throw error;
       setRequestTitle('');
       setRequestDescription('');
+      setCreateVisible(false);
       Alert.alert('Request post ho gayi', 'Ab yeh sabhi signed-in users ko dikh sakti hai; accept sirf 10 km ke andar hoga.');
       await loadMilestone4();
     } catch (error) {
@@ -606,57 +607,11 @@ export default function App() {
                 <Text style={styles.footnote}>{profileReputation?.rating_count || 0} completed-task ratings · {reputationBadge(profileReputation)}</Text>
               </View>
 
-              <View style={styles.infoCard}>
-                <Text style={styles.infoTitle}>Your location</Text>
-                <Text style={styles.infoText}>{locationText}</Text>
-                
-                <TouchableOpacity style={styles.primaryButton} onPress={enableLocation} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Enable / refresh my location</Text>}
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.infoCard}>
-                <Text style={styles.infoTitle}>Share with your neighbourhood</Text>
-                <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="What's happening? (optional title)"
-                  placeholderTextColor="#81838B" style={styles.input} maxLength={110} />
-                <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="Write a post..."
-                  placeholderTextColor="#81838B" style={[styles.input, styles.multiline]} multiline />
-                <TouchableOpacity style={styles.secondaryButton} onPress={choosePostMedia} disabled={busy}>
-                  <Text style={styles.secondaryText}>＋ Photo / Video add karein (20 MB max)</Text>
-                </TouchableOpacity>
-                {postMedia ? <View style={styles.mediaPreview}>
-                  {postMedia.mediaType === 'image' ? <Image source={{ uri: postMedia.uri }} style={styles.mediaPreviewImage} /> : <Text style={styles.infoText}>▶ Video selected: {postMedia.fileName || 'Selected video'}</Text>}
-                  <TouchableOpacity onPress={() => setPostMedia(null)}><Text style={styles.link}>Remove media</Text></TouchableOpacity>
-                </View> : null}
-                <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category (e.g. help, alert, general)"
-                  placeholderTextColor="#81838B" style={styles.input} maxLength={30} />
-                <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish local post</Text>}
-                </TouchableOpacity>
-                <Text style={styles.footnote}>Publishing requires location permission. Posts are visible to signed-in users.</Text>
-              </View>
-
+              {viewMode === 'feed' && (
               <View style={styles.infoCard}>
                 
                 <Text style={styles.infoTitle}>Mujhe Yeh Chahiye · Local help</Text>
                 <Text style={styles.infoText}>Requests sabhi signed-in users ko dikhengi. Accept sirf creator se 10 km ke andar ke users kar sakte hain.</Text>
-                <Text style={styles.label}>Request title</Text>
-                <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="Mujhe medicine / delivery / help chahiye"
-                  placeholderTextColor="#81838B" style={styles.input} maxLength={120} />
-                <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Details likhein"
-                  placeholderTextColor="#81838B" style={[styles.input, styles.multiline]} multiline />
-                <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category: delivery, help..."
-                  placeholderTextColor="#81838B" style={styles.input} maxLength={40} />
-                <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Mujhe Yeh Chahiye · Request post karein</Text>}
-                </TouchableOpacity>
-                <View style={styles.divider} />
-                <Text style={styles.infoTitle}>Local broadcast message</Text>
-                <TextInput value={broadcastText} onChangeText={setBroadcastText} placeholder="Apne aas-paas ke logon ko message bhejein"
-                  placeholderTextColor="#81838B" style={[styles.input, styles.multiline]} multiline maxLength={4000} />
-                <TouchableOpacity style={styles.secondaryButton} onPress={sendLocalBroadcast} disabled={busy}>
-                  <Text style={styles.secondaryText}>10 km area mein broadcast karein</Text>
-                </TouchableOpacity>
                 <TouchableOpacity onPress={loadMilestone4}>
                   <Text style={styles.link}>Refresh local requests & messages</Text>
                 </TouchableOpacity>
@@ -756,6 +711,7 @@ export default function App() {
               <View style={styles.switchRow}>
 
               </View>
+              )}
 
               {viewMode === 'map' ? (
                 <View style={styles.mapCard}>
@@ -840,8 +796,14 @@ export default function App() {
                 <TouchableOpacity style={styles.glassButton} onPress={choosePostMedia} disabled={busy}><Text style={styles.secondaryText}>＋ Add photo or video</Text></TouchableOpacity>
                 {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}</Text> : null}
                 <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location to publish'}</Text></TouchableOpacity>
-                <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish to Karmic</Text>}
+                <View style={styles.divider} />
+                <Text style={styles.modalTitle}>Ask for a favour</Text>
+                <Text style={styles.infoText}>Your request is visible to the community. Accept is limited to people within 10 km.</Text>
+                <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="What help do you need?" placeholderTextColor="#77808f" style={styles.input} maxLength={120} />
+                <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Add details" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
+                <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category: delivery, help..." placeholderTextColor="#77808f" style={styles.input} maxLength={40} />
+                <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
+                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish help request</Text>}
                 </TouchableOpacity>
               </ScrollView>
             </View>
