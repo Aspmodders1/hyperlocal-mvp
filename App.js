@@ -116,7 +116,7 @@ export default function App() {
   return <KarmicErrorBoundary><AppContent /></KarmicErrorBoundary>;
 }
 
-// Guard selected task/chat state during the first render before any request is loaded. Cloud APK builds use GitHub Actions. without EAS quota.
+// Guard selected task/chat state during the first render before any request is loaded. Cloud APK builds use GitHub Actions. without EAS quota. and preinstalled Android SDK.
 function AppContent() {
   const [session, setSession] = useState(null);
   const [startupError, setStartupError] = useState(null);
