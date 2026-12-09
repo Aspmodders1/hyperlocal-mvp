@@ -54,6 +54,8 @@ export default function App() {
   const [postCategory, setPostCategory] = useState('general');
   const [postMedia, setPostMedia] = useState(null);
   const [feedLoading, setFeedLoading] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
   const [selectedMapPin, setSelectedMapPin] = useState(null);
   const [feedTab, setFeedTab] = useState('posts');
@@ -232,10 +234,18 @@ export default function App() {
 
   async function loadNotifications(userId = session?.user?.id) {
     if (!userId) return;
-    const { data, error } = await supabase.from('in_app_notifications')
-      .select('id,kind,title,body,request_id,created_at,read_at')
-      .order('created_at', { ascending: false }).limit(30);
-    if (!error) setNotifications(data || []);
+    setNotificationsLoading(true);
+    try {
+      const { data, error } = await supabase.from('in_app_notifications')
+        .select('id,kind,title,body,request_id,created_at,read_at')
+        .order('created_at', { ascending: false }).limit(30);
+      if (error) throw error;
+      setNotifications(data || []);
+    } catch (error) {
+      Alert.alert('Notifications load nahi hue', error?.message || 'Please retry.');
+    } finally {
+      setNotificationsLoading(false);
+    }
   }
 
   async function markNotificationRead(notificationId) {
@@ -445,6 +455,16 @@ export default function App() {
 
 
   async function acceptFavorRequest(requestId) {
+    const request = favorRequests.find(item => item.id === requestId);
+    const km = request && coords ? distanceKm(coords, { latitude: Number(request.latitude), longitude: Number(request.longitude) }) : null;
+    if (km === null || !Number.isFinite(km)) {
+      Alert.alert('Location needed', 'Accept karne ke liye apni location on karein.');
+      return;
+    }
+    if (km > 10) {
+      Alert.alert('10 km limit', 'Request sirf creator se 10 km ke andar accept ho sakti hai.');
+      return;
+    }
     setBusy(true);
     try {
       const { error } = await supabase.rpc('accept_favor_request', { request_id: requestId });
@@ -491,6 +511,7 @@ export default function App() {
   async function openChat(request) {
     setChatRequest(request);
     setChatMessages([]);
+    setChatLoading(true);
     const partnerId = request.requester_id === session.user.id ? request.accepted_by : request.requester_id;
     if (partnerId) {
       const { data, error } = await supabase.rpc('get_user_reputation', { target_user_id: partnerId });
@@ -498,6 +519,7 @@ export default function App() {
     }
     try { await loadChatMessages(request.id); }
     catch (error) { Alert.alert('Chat load nahi hua', error?.message || 'Please retry.'); }
+    finally { setChatLoading(false); }
   }
 
   async function sendChatMessage() {
@@ -761,6 +783,7 @@ export default function App() {
                   {feedTab === 'posts' ? (
                     <>
                       {feedLoading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
+                      {!feedLoading && !posts.some(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
                       {posts.filter(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(post => (
                         <View key={post.id} style={styles.postCard}>
                           <View style={styles.authorRow}>
@@ -799,6 +822,7 @@ export default function App() {
                         })}
                       </ScrollView>
                       {milestone4Loading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
+                      {!milestone4Loading && !filteredRequests.length ? <Text style={styles.emptyStateText}>{favorRequests.length ? 'No matching requests' : 'No requests yet'}</Text> : null}
                       {filteredRequests.map(item => {
                         const isMine = item.requester_id === session?.user?.id;
                         const isAcceptedByMe = item.accepted_by === session?.user?.id;
@@ -820,7 +844,7 @@ export default function App() {
                             {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
                             <Text style={styles.postDate}>{new Date(item.created_at).toLocaleDateString()} · {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                             {canAccept ? <TouchableOpacity style={styles.acceptGlass} onPress={() => acceptFavorRequest(item.id)} disabled={busy}><Text style={styles.acceptText}>Accept</Text></TouchableOpacity> : null}
-                            {item.status === 'open' && !isMine && !canAccept ? <View style={[styles.acceptGlass, styles.acceptDisabled]}><Text style={styles.acceptDisabledText}>Outside 10 km</Text></View> : null}
+                            {item.status === 'open' && !isMine && !canAccept ? <View style={[styles.acceptGlass, styles.acceptDisabled]}><Text style={styles.acceptDisabledText}>{km === null ? 'Location needed to accept' : 'Accept only within 10 km'}</Text></View> : null}
                             {(isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => openChat(item)}><Text style={styles.secondaryText}>Open chat</Text></TouchableOpacity> : null}
                             {(isMine || isAcceptedByMe) && item.status === 'accepted' ? (
                               <>
@@ -868,7 +892,7 @@ export default function App() {
                       </View>
                       {selectedMapPin.type === 'request' ? (
                         selectedMapItem.status === 'open' && selectedMapItem.requester_id !== session?.user?.id ? (
-                          <TouchableOpacity style={[styles.mapPreviewAction, (selectedMapDistance === null || selectedMapDistance > 10 || busy) && styles.mapPreviewActionDisabled]} disabled={selectedMapDistance === null || selectedMapDistance > 10 || busy} onPress={() => acceptFavorRequest(selectedMapItem.id)}><Text style={styles.mapPreviewActionText}>{selectedMapDistance === null ? 'Location required' : selectedMapDistance > 10 ? 'Within 10 km only' : 'Accept'}</Text></TouchableOpacity>
+                          <TouchableOpacity style={[styles.mapPreviewAction, (selectedMapDistance === null || selectedMapDistance > 10 || busy) && styles.mapPreviewActionDisabled]} disabled={selectedMapDistance === null || selectedMapDistance > 10 || busy} onPress={() => acceptFavorRequest(selectedMapItem.id)}><Text style={styles.mapPreviewActionText}>{selectedMapDistance === null ? 'Location needed' : selectedMapDistance > 10 ? 'Accept within 10 km' : 'Accept'}</Text></TouchableOpacity>
                         ) : selectedMapItem.status === 'accepted' && (selectedMapItem.requester_id === session?.user?.id || selectedMapItem.accepted_by === session?.user?.id) ? (
                           <TouchableOpacity style={styles.mapPreviewAction} onPress={() => openChat(selectedMapItem)}><Text style={styles.mapPreviewActionText}>Open chat</Text></TouchableOpacity>
                         ) : null
@@ -884,7 +908,7 @@ export default function App() {
                         </View>
                       ) : null}
                     </View>
-                  ) : <Text style={styles.mapHint}>{!coords ? 'Enable location to see nearby posts and requests' : nearbyMapItemCount ? 'Tap a pin to preview details' : 'No nearby posts or requests yet'}</Text>}
+                  ) : <Text style={styles.mapHint}>{!coords ? 'Enable location to see nearby posts and requests' : feedLoading || milestone4Loading ? 'Loading nearby pins…' : nearbyMapItemCount ? 'Tap a pin to preview details' : 'No nearby posts or requests yet'}</Text>}
                 </View>
               )}
             </View>
@@ -978,7 +1002,7 @@ export default function App() {
             </View>
             <ScrollView style={{ maxHeight:340 }} keyboardShouldPersistTaps="handled">
               {chatMessages.map(message => <View key={message.id} style={[styles.chatBubble, message.sender_id === session?.user?.id && styles.chatBubbleMine]}><Text style={styles.infoText}>{message.body}</Text><Text style={styles.postDate}>{new Date(message.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text></View>)}
-              {!chatMessages.length ? <Text style={styles.postDate}>No messages yet. Start coordinating.</Text> : null}
+              {chatLoading ? <ActivityIndicator color="#34D399" style={{ margin: 14 }} /> : !chatMessages.length ? <Text style={styles.emptyStateText}>No messages yet</Text> : null}
             </ScrollView>
             {chatRequest?.status !== 'completed' ? <View style={styles.chatComposer}>
               <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Write a message..." placeholderTextColor="#77808f" style={[styles.chatInput,{flex:1}]} />
@@ -990,7 +1014,7 @@ export default function App() {
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
             <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>UPDATES</Text><Text style={styles.modalTitle}>Notifications</Text></View><TouchableOpacity onPress={() => setNotificationsVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
-            <ScrollView style={{ maxHeight:420 }}>{notifications.map(item => <TouchableOpacity key={item.id} style={[styles.notificationRow, !item.read_at && styles.notificationUnread]} onPress={() => openNotification(item)}><View style={{flex:1}}><Text style={styles.postTitle}>{item.title}</Text><Text style={styles.infoText}>{item.body}</Text><Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()} · Tap to open</Text></View>{!item.read_at ? <View style={styles.unreadDot} /> : null}</TouchableOpacity>)}{!notifications.length ? <Text style={styles.postDate}>No notifications yet.</Text> : null}</ScrollView>
+            <ScrollView style={{ maxHeight:420 }}>{notificationsLoading ? <ActivityIndicator color="#34D399" style={{ margin: 14 }} /> : notifications.map(item => <TouchableOpacity key={item.id} style={[styles.notificationRow, !item.read_at && styles.notificationUnread]} onPress={() => openNotification(item)}><View style={{flex:1}}><Text style={styles.postTitle}>{item.title}</Text><Text style={styles.infoText}>{item.body}</Text><Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()} · Tap to open</Text></View>{!item.read_at ? <View style={styles.unreadDot} /> : null</TouchableOpacity>)}{!notificationsLoading && !notifications.length ? <Text style={styles.emptyStateText}>No notifications yet</Text> : null}</ScrollView>
           </View></View>
         </Modal>
         <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() => setProfileVisible(false)}>
@@ -1183,6 +1207,7 @@ const styles = StyleSheet.create({
   reputationHeadline:{color:'#34D399',fontSize:20,fontWeight:'900'},
   profileBadge:{color:'#34D399',fontSize:11,letterSpacing:1.4,fontWeight:'900',marginTop:7},
   reputationLine:{color:'#C1CAD4',fontSize:12,lineHeight:18,marginTop:7},
+  emptyStateText:{color:'#8B96A5',fontSize:12,textAlign:'center',paddingVertical:16},
   chatStatusStrip:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:9,marginBottom:12,borderRadius:12,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
   chatStatusDot:{width:7,height:7,borderRadius:4,backgroundColor:'#34D399'},
   chatStatusText:{flex:1,color:'#C1CAD4',fontSize:11,fontWeight:'700'},
