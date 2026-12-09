@@ -645,7 +645,7 @@ export default function App() {
                   <Text style={styles.headerIconText}>♧</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => { setNotificationsVisible(true); loadNotifications(); }}>
-                  <Text style={styles.headerIconText}>♧{notifications.some(item => !item.read_at) ? ' •' : ''}</Text>
+                  <Text style={styles.headerIconText}>🔔{notifications.some(item => !item.read_at) ? ' •' : ''}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
                   <Text style={styles.headerIconText}>⌕</Text>
@@ -823,7 +823,7 @@ export default function App() {
               {!chatMessages.length ? <Text style={styles.postDate}>No messages yet. Start coordinating.</Text> : null}
             </ScrollView>
             <View style={{ flexDirection:'row', alignItems:'center', gap:8 }}><TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Write a message..." placeholderTextColor="#77808f" style={[styles.input,{flex:1,marginBottom:0}]} /><TouchableOpacity style={styles.acceptGlass} onPress={sendChatMessage} disabled={busy}><Text style={styles.acceptText}>Send</Text></TouchableOpacity></View>
-            {chatRequest?.status === 'accepted' ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : null}
+            {chatRequest?.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : chatRequest?.status === 'accepted' ? <Text style={styles.badgeText}>Waiting for the other side to confirm</Text> : null}
           </View></View>
         </Modal>
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
