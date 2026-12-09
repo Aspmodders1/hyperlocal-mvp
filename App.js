@@ -514,21 +514,24 @@ export default function App() {
 
   useEffect(() => {
     if (!session?.user?.id) return undefined;
-    let refreshTimer = null;
-    const refreshMapData = () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => {
-        loadFeed(undefined, session.user.id);
-        loadMilestone4(session.user.id);
-      }, 350);
+    let postsTimer = null;
+    let requestsTimer = null;
+    const refreshPosts = () => {
+      if (postsTimer) clearTimeout(postsTimer);
+      postsTimer = setTimeout(() => loadFeed(undefined, session.user.id), 350);
+    };
+    const refreshRequests = () => {
+      if (requestsTimer) clearTimeout(requestsTimer);
+      requestsTimer = setTimeout(() => loadMilestone4(session.user.id), 350);
     };
     const channel = supabase.channel('karmic-notifications-' + session.user.id)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => { loadNotifications(session.user.id); loadMilestone4(session.user.id); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'local_posts' }, refreshMapData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'favor_requests' }, refreshMapData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'local_posts' }, refreshPosts)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'favor_requests' }, refreshRequests)
       .subscribe();
     return () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
+      if (postsTimer) clearTimeout(postsTimer);
+      if (requestsTimer) clearTimeout(requestsTimer);
       supabase.removeChannel(channel);
     };
   }, [session?.user?.id]);
