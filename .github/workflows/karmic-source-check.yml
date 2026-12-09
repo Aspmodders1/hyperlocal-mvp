@@ -1,0 +1,39 @@
+name: Karmic Source Validation (No APK)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "App.js"
+      - "app.json"
+      - "package.json"
+      - ".github/workflows/karmic-source-check.yml"
+      - "supabase/migrations/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-source:
+    name: Validate Expo config and JavaScript bundle only
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install app dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate Expo configuration
+        run: |
+          npx expo config --type public --json > /tmp/karmic-expo-config.json
+          node -e "JSON.parse(require('fs').readFileSync('/tmp/karmic-expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
+
+      - name: Export Android JavaScript bundle (no APK)
+        run: npx expo export --platform android --output-dir /tmp/karmic-js-export
