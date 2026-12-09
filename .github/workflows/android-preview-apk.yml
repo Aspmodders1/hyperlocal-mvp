@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "App.js"
       - ".github/workflows/android-preview-apk.yml"
   workflow_dispatch:
 
