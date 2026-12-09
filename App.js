@@ -66,8 +66,6 @@ export default function App() {
   const [requestDescription, setRequestDescription] = useState('');
   const [requestCategory, setRequestCategory] = useState('delivery');
   const [favorRequests, setFavorRequests] = useState([]);
-  const [broadcastText, setBroadcastText] = useState('');
-  const [broadcasts, setBroadcasts] = useState([]);
   const [milestone4Loading, setMilestone4Loading] = useState(false);
   const [chatRequest, setChatRequest] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
@@ -266,25 +264,17 @@ export default function App() {
   async function loadMilestone4() {
     setMilestone4Loading(true);
     try {
-      const [requestResult, messageResult] = await Promise.all([
-        supabase.from('favor_requests')
-          .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at')
-          .in('status', ['open', 'accepted', 'completed'])
-          .order('created_at', { ascending: false }).limit(100),
-        supabase.from('messages')
-          .select('id,sender_id,body,latitude,longitude,created_at')
-          .eq('is_broadcast', true)
-          .order('created_at', { ascending: false }).limit(100),
-      ]);
+      const requestResult = await supabase.from('favor_requests')
+        .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at')
+        .in('status', ['open', 'accepted', 'completed'])
+        .order('created_at', { ascending: false }).limit(100);
       if (requestResult.error) throw requestResult.error;
-      if (messageResult.error) throw messageResult.error;
       const requestProfiles = await loadPublicReputations((requestResult.data || []).flatMap(item => [item.requester_id, item.accepted_by]));
       setFavorRequests((requestResult.data || []).map(item => ({
         ...item,
         requesterProfile: requestProfiles[item.requester_id] || null,
         helperProfile: requestProfiles[item.accepted_by] || null,
       })));
-      setBroadcasts(messageResult.data || []);
       const ratingResult = await supabase.from('favor_ratings')
         .select('favor_request_id').eq('rater_id', session.user.id);
       if (ratingResult.error) throw ratingResult.error;
@@ -604,14 +594,14 @@ export default function App() {
                           {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
                           {post.media_type === 'image' && post.media_url ? <Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /> : null}
                           {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => Linking.openURL(post.media_url)}><Text style={styles.videoText}>▶ Play video</Text></TouchableOpacity> : null}
-                          <Text style={styles.postDate}>{new Date(post.created_at).toLocaleString()}</Text>
+                          <Text style={styles.postDate}>{new Date(post.created_at).toLocaleDateString()} · {new Date(post.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                         </View>
                       ))}
                     </>
                   ) : (
                     <>
                       {milestone4Loading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 18 }} /> : null}
-                      {favorRequests.map(item => {
+                      {favorRequests.filter(item => !searchText || (item.title + ' ' + (item.description || '') + ' ' + (item.requesterProfile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(item => {
                         const isMine = item.requester_id === session?.user?.id;
                         const isAcceptedByMe = item.accepted_by === session?.user?.id;
                         const km = coords ? distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) : null;
@@ -619,7 +609,7 @@ export default function App() {
                         return (
                           <View key={item.id} style={styles.postCard}>
                             <View style={styles.authorRow}>
-                              <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(item.requesterProfile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>
+                              {item.requesterProfile?.avatar_url ? <Image source={{ uri: item.requesterProfile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(item.requesterProfile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
                               <View style={styles.authorDetails}>
                                 <Text style={styles.postAuthor}>{item.requesterProfile?.display_name || 'Karmic member'}</Text>
                                 <Text style={styles.badgeText}>{reputationBadge(item.requesterProfile)} · {Number(item.requesterProfile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
@@ -629,7 +619,7 @@ export default function App() {
                             <View style={styles.scorePill}><Text style={styles.scoreText}>Body {Number(item.requesterProfile?.body_language_score || 0).toFixed(1)} · Style {Number(item.requesterProfile?.style_score || 0).toFixed(1)} · Reputation {Number(item.requesterProfile?.reputation_score || 0).toFixed(1)}</Text></View>
                             <Text style={styles.postTitle}>{item.title}</Text>
                             {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
-                            <Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()}</Text>
+                            <Text style={styles.postDate}>{new Date(item.created_at).toLocaleDateString()} · {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                             {canAccept ? <TouchableOpacity style={styles.acceptGlass} onPress={() => acceptFavorRequest(item.id)} disabled={busy}><Text style={styles.acceptText}>Accept Task · 10 km</Text></TouchableOpacity> : null}
                             {item.status === 'open' && !isMine && !canAccept ? <Text style={styles.postDistance}>10 km ke andar location enable karke accept karein.</Text> : null}
                             {(item.status === 'accepted' || item.status === 'completed') && (isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => openChat(item)}><Text style={styles.secondaryText}>Open chat</Text></TouchableOpacity> : null}
@@ -748,79 +738,78 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:'#0B0E14',paddingTop:Platform.OS==='android'?(StatusBar.currentHeight||0):0},
+  safe:{flex:1,backgroundColor:'#0B0E14',paddingTop:Platform.OS==='android'?(StatusBar.currentHeight||24):0},
   flex:{flex:1},
-  container:{flexGrow:1,paddingHorizontal:16,paddingTop:12,paddingBottom:12},
+  container:{flexGrow:1,paddingHorizontal:16,paddingTop:16,paddingBottom:18},
+  panel:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:18},
+  heading:{color:'#F5F7FA',fontSize:27,fontWeight:'800',marginBottom:8},
+  subheading:{color:'#A7B1BC',fontSize:14,lineHeight:21,marginBottom:22},
+  label:{color:'#D8E2E8',fontSize:12,fontWeight:'700',marginTop:6},
+  input:{minHeight:50,borderRadius:14,borderWidth:1,borderColor:'rgba(255,255,255,0.20)',backgroundColor:'rgba(255,255,255,0.09)',color:'#F5F7FA',paddingHorizontal:14,fontSize:15,marginBottom:12},
+  primaryButton:{minHeight:50,borderRadius:15,backgroundColor:'#34D399',alignItems:'center',justifyContent:'center',marginTop:7,paddingHorizontal:14},
+  primaryText:{color:'#06251A',fontWeight:'900',fontSize:14},
+  link:{color:'#34D399',textAlign:'center',padding:12,fontWeight:'700'},
+  footnote:{color:'#8995A2',fontSize:11,lineHeight:16,marginTop:14,textAlign:'center'},
   homeShell:{flex:1},
-  karmicHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:18,gap:7},
-  headerBrand:{flexDirection:'row',alignItems:'center',gap:8},
-  logo:{width:30,height:30,borderRadius:10,backgroundColor:'rgba(255,255,255,0.1)',borderWidth:1,borderColor:'rgba(255,255,255,0.2)',alignItems:'center',justifyContent:'center'},
-  logoText:{color:'#D6BD8A',fontSize:18,fontWeight:'900'},
-  brand:{color:'#F4F0E8',fontSize:22,fontWeight:'800',letterSpacing:0.3},
-  locationPill:{borderRadius:12,paddingHorizontal:10,paddingVertical:8,backgroundColor:'rgba(255,255,255,0.08)',borderWidth:1,borderColor:'rgba(255,255,255,0.18)'},
-  locationPillText:{color:'#D8D3C8',fontSize:10,fontWeight:'700'},
-  headerIcon:{width:30,height:34,alignItems:'center',justifyContent:'center'},
-  headerIconText:{color:'#D8D3C8',fontSize:24},
-  searchInput:{backgroundColor:'rgba(255,255,255,0.06)',borderColor:'rgba(255,255,255,0.18)',borderWidth:1,borderRadius:14,color:'#F4F0E8',paddingHorizontal:14,height:46,marginBottom:12},
-  feedTabs:{height:48,flexDirection:'row',backgroundColor:'rgba(255,255,255,0.08)',borderColor:'rgba(255,255,255,0.16)',borderWidth:1,borderRadius:14,padding:4,marginBottom:18},
-  feedTab:{flex:1,alignItems:'center',justifyContent:'center',borderRadius:10},
-  feedTabActive:{backgroundColor:'rgba(255,255,255,0.17)',borderWidth:1,borderColor:'rgba(255,255,255,0.2)'},
-  feedTabText:{color:'#9397A0',fontWeight:'700',fontSize:14},
-  feedTabTextActive:{color:'#F4F0E8'},
-  postCard:{backgroundColor:'rgba(255,255,255,0.075)',borderColor:'rgba(255,255,255,0.17)',borderWidth:1,borderRadius:22,padding:14,marginBottom:14},
+  karmicHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:16,gap:8,minHeight:48},
+  headerBrand:{flexDirection:'row',alignItems:'center',gap:9,flexShrink:1},
+  logo:{width:34,height:34,borderRadius:12,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)',alignItems:'center',justifyContent:'center'},
+  logoText:{color:'#34D399',fontSize:19,fontWeight:'900'},
+  brand:{color:'#F5F7FA',fontSize:23,fontWeight:'800',letterSpacing:0.2},
+  locationPill:{borderRadius:999,paddingHorizontal:11,paddingVertical:8,backgroundColor:'rgba(255,255,255,0.09)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)'},
+  locationPillText:{color:'#D8E2E8',fontSize:10,fontWeight:'700'},
+  headerIcon:{width:36,height:40,alignItems:'center',justifyContent:'center'},
+  headerIconText:{color:'#D8E2E8',fontSize:23},
+  searchInput:{backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.20)',borderWidth:1,borderRadius:14,color:'#F5F7FA',paddingHorizontal:14,height:46,marginBottom:12},
+  feedTabs:{height:48,flexDirection:'row',backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:16,padding:4,marginBottom:16},
+  feedTab:{flex:1,alignItems:'center',justifyContent:'center',borderRadius:12},
+  feedTabActive:{backgroundColor:'rgba(52,211,153,0.13)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)'},
+  feedTabText:{color:'#8D98A5',fontWeight:'700',fontSize:14},
+  feedTabTextActive:{color:'#DDFCEF'},
+  postCard:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:14,marginBottom:13},
   authorRow:{flexDirection:'row',alignItems:'center',gap:9,marginBottom:9},
   avatar:{width:40,height:40,borderRadius:20,backgroundColor:'#252A34'},
-  avatarFallback:{width:40,height:40,borderRadius:20,backgroundColor:'rgba(214,189,138,0.2)',borderWidth:1,borderColor:'rgba(214,189,138,0.4)',alignItems:'center',justifyContent:'center'},
-  avatarInitial:{color:'#EAD8B0',fontSize:17,fontWeight:'800'},
+  avatarFallback:{width:40,height:40,borderRadius:20,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.25)',alignItems:'center',justifyContent:'center'},
+  avatarInitial:{color:'#B9F5DC',fontSize:17,fontWeight:'800'},
   authorDetails:{flex:1},
-  postAuthor:{color:'#F4F0E8',fontSize:14,fontWeight:'800'},
-  badgeText:{color:'#D6BD8A',fontSize:10,marginTop:3,fontWeight:'700'},
-  postDistance:{color:'#A7A7AD',fontSize:11},
-  scorePill:{alignSelf:'flex-start',paddingHorizontal:10,paddingVertical:6,borderRadius:10,backgroundColor:'rgba(255,255,255,0.09)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)',marginBottom:10},
-  scoreText:{color:'#B7BBC3',fontSize:10,fontWeight:'600'},
-  postTitle:{color:'#F4F0E8',fontSize:16,fontWeight:'800',marginTop:4,marginBottom:6},
-  infoText:{color:'#C0C2C8',fontSize:13,lineHeight:19},
-  feedImage:{width:'100%',height:200,borderRadius:15,marginTop:12,backgroundColor:'#202630'},
-  videoCard:{height:160,borderRadius:15,marginTop:12,backgroundColor:'rgba(255,255,255,0.08)',alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'rgba(255,255,255,0.18)'},
-  videoText:{color:'#D6BD8A',fontWeight:'800',fontSize:15},
-  postDate:{color:'#858A95',fontSize:10,marginTop:10},
-  acceptGlass:{minHeight:44,paddingHorizontal:16,borderRadius:13,borderWidth:1,borderColor:'rgba(111,226,231,0.75)',backgroundColor:'rgba(93,205,213,0.16)',alignItems:'center',justifyContent:'center',marginTop:10},
-  acceptText:{color:'#DFFBFC',fontWeight:'800',fontSize:13},
-  label:{color:'#D8D3C8',fontSize:12,fontWeight:'700',marginTop:6},
-  mapCard:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.16)',borderWidth:1,borderRadius:22,padding:10},
-  mapFrame:{height:460,borderRadius:16,overflow:'hidden',backgroundColor:'#0B0E14'},
+  postAuthor:{color:'#F5F7FA',fontSize:14,fontWeight:'800'},
+  badgeText:{color:'#34D399',fontSize:10,marginTop:3,fontWeight:'700'},
+  postDistance:{color:'#A7B1BC',fontSize:11},
+  scorePill:{alignSelf:'flex-start',paddingHorizontal:10,paddingVertical:6,borderRadius:999,backgroundColor:'rgba(255,255,255,0.09)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)',marginBottom:10},
+  scoreText:{color:'#CBD5DF',fontSize:10,fontWeight:'600'},
+  postTitle:{color:'#F5F7FA',fontSize:16,fontWeight:'800',marginTop:4,marginBottom:6},
+  infoText:{color:'#C1CAD4',fontSize:13,lineHeight:19},
+  feedImage:{width:'100%',height:210,borderRadius:14,marginTop:10,backgroundColor:'#202630'},
+  videoCard:{height:160,borderRadius:14,marginTop:10,backgroundColor:'rgba(255,255,255,0.09)',alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'rgba(255,255,255,0.20)'},
+  videoText:{color:'#34D399',fontWeight:'800',fontSize:15},
+  postDate:{color:'#8995A2',fontSize:10,marginTop:9},
+  acceptGlass:{minHeight:44,paddingHorizontal:16,borderRadius:13,borderWidth:1,borderColor:'rgba(255,255,255,0.20)',backgroundColor:'rgba(52,211,153,0.16)',alignItems:'center',justifyContent:'center',marginTop:10},
+  acceptText:{color:'#DDFCEF',fontWeight:'800',fontSize:13},
+  glassButton:{minHeight:46,borderRadius:14,borderWidth:1,borderColor:'rgba(255,255,255,0.20)',backgroundColor:'rgba(255,255,255,0.09)',alignItems:'center',justifyContent:'center',marginTop:7,marginBottom:8},
+  secondaryText:{color:'#E7EEF2',fontWeight:'700'},
+  mapCard:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:10},
+  mapFrame:{height:460,borderRadius:14,overflow:'hidden',backgroundColor:'#0B0E14'},
   map:{flex:1,backgroundColor:'#0B0E14'},
-  floatingPlus:{position:'absolute',right:22,bottom:86,width:58,height:58,borderRadius:29,backgroundColor:'rgba(82,204,214,0.2)',borderWidth:1,borderColor:'rgba(115,232,239,0.8)',alignItems:'center',justifyContent:'center',elevation:8},
-  floatingPlusText:{color:'#D6BD8A',fontSize:34,fontWeight:'400',lineHeight:39},
-  bottomNav:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',paddingTop:8,paddingBottom:Platform.OS==='android'?10:16,paddingHorizontal:10,backgroundColor:'rgba(255,255,255,0.08)',borderTopWidth:1,borderTopColor:'rgba(255,255,255,0.18)'},
+  floatingPlus:{position:'absolute',right:22,bottom:88,width:58,height:58,borderRadius:29,backgroundColor:'rgba(52,211,153,0.18)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)',alignItems:'center',justifyContent:'center',elevation:6},
+  floatingPlusText:{color:'#B9F5DC',fontSize:34,fontWeight:'400',lineHeight:39},
+  bottomNav:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',paddingTop:8,paddingBottom:Platform.OS==='android'?10:16,paddingHorizontal:10,backgroundColor:'rgba(255,255,255,0.09)',borderTopWidth:1,borderTopColor:'rgba(255,255,255,0.20)'},
   navButton:{flex:1,alignItems:'center',justifyContent:'center',minHeight:48,gap:2},
-  navIcon:{color:'#858790',fontSize:21,fontWeight:'700'},
-  navLabel:{color:'#858790',fontSize:10,fontWeight:'700'},
-  navSelected:{color:'#D6BD8A'},
-  navPlus:{width:36,height:32,borderRadius:12,backgroundColor:'rgba(92,210,220,0.2)',borderWidth:1,borderColor:'rgba(111,226,231,0.7)',alignItems:'center',justifyContent:'center'},
-  navPlusText:{color:'#D6BD8A',fontSize:25,fontWeight:'500',lineHeight:29},
+  navIcon:{color:'#8793A0',fontSize:21,fontWeight:'700'},
+  navSelected:{color:'#34D399'},
+  navLabel:{color:'#8793A0',fontSize:10,fontWeight:'700'},
+  navPlus:{width:36,height:32,borderRadius:12,backgroundColor:'rgba(52,211,153,0.16)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)',alignItems:'center',justifyContent:'center'},
+  navPlusText:{color:'#B9F5DC',fontSize:25,fontWeight:'500',lineHeight:29},
   modalBackdrop:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,0.68)'},
-  modalSheet:{maxHeight:'90%',padding:20,paddingBottom:28,backgroundColor:'#151922',borderTopLeftRadius:28,borderTopRightRadius:28,borderWidth:1,borderColor:'rgba(255,255,255,0.18)'},
+  modalSheet:{maxHeight:'90%',padding:20,paddingBottom:28,backgroundColor:'#151922',borderTopLeftRadius:24,borderTopRightRadius:24,borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
   modalHeadingRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:18},
-  modalEyebrow:{color:'#D6BD8A',fontSize:10,letterSpacing:2,fontWeight:'900',marginBottom:6},
-  modalTitle:{color:'#F4F0E8',fontSize:22,fontWeight:'900'},
-  closeButton:{width:40,height:40,borderRadius:14,backgroundColor:'rgba(255,255,255,0.08)',borderWidth:1,borderColor:'rgba(255,255,255,0.18)',alignItems:'center',justifyContent:'center'},
-  closeText:{color:'#F4F0E8',fontSize:27,lineHeight:30},
-  input:{minHeight:50,borderRadius:15,borderWidth:1,borderColor:'rgba(255,255,255,0.18)',backgroundColor:'rgba(255,255,255,0.055)',color:'#F4F0E8',paddingHorizontal:14,fontSize:15,marginBottom:12},
+  modalEyebrow:{color:'#34D399',fontSize:10,letterSpacing:2,fontWeight:'900',marginBottom:6},
+  modalTitle:{color:'#F5F7FA',fontSize:22,fontWeight:'900'},
+  closeButton:{width:40,height:40,borderRadius:14,backgroundColor:'rgba(255,255,255,0.09)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)',alignItems:'center',justifyContent:'center'},
+  closeText:{color:'#F5F7FA',fontSize:27,lineHeight:30},
   multiline:{minHeight:82,textAlignVertical:'top',paddingTop:12},
-  primaryButton:{minHeight:50,borderRadius:16,backgroundColor:'#D6BD8A',alignItems:'center',justifyContent:'center',marginTop:7,paddingHorizontal:14},
-  primaryText:{color:'#0B0E14',fontWeight:'900',fontSize:14},
-  secondaryText:{color:'#E7E2D8',fontWeight:'700'},
-  glassButton:{minHeight:46,borderRadius:14,borderWidth:1,borderColor:'rgba(255,255,255,0.18)',backgroundColor:'rgba(255,255,255,0.08)',alignItems:'center',justifyContent:'center',marginTop:7,marginBottom:8},
-  link:{color:'#D6BD8A',textAlign:'center',padding:12,fontWeight:'700'},
-  divider:{height:1,backgroundColor:'rgba(255,255,255,0.14)',marginVertical:16},
-  reputationPanel:{backgroundColor:'rgba(255,255,255,0.06)',borderColor:'rgba(214,189,138,0.35)',borderWidth:1,borderRadius:20,padding:16,marginBottom:14},
-  reputationHeadline:{color:'#D6BD8A',fontSize:20,fontWeight:'900'},
-  reputationLine:{color:'#B6B0A3',fontSize:12,lineHeight:18,marginTop:7},
-  profileBadge:{color:'#D6BD8A',fontSize:11,letterSpacing:1.4,fontWeight:'900',marginTop:7},
-  footnote:{color:'#898B92',fontSize:11,lineHeight:16,marginTop:14,textAlign:'center'},
-  panel:{backgroundColor:'rgba(255,255,255,0.045)',borderColor:'rgba(255,255,255,0.18)',borderWidth:1,borderRadius:26,padding:18},
-  heading:{color:'#F4F0E8',fontSize:27,fontWeight:'800',marginBottom:8},
-  subheading:{color:'#A7A7AD',fontSize:14,lineHeight:21,marginBottom:22},
-  footer:{color:'#777B85',textAlign:'center',fontSize:11,marginTop:22},
+  divider:{height:1,backgroundColor:'rgba(255,255,255,0.12)',marginVertical:16},
+  reputationPanel:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:16,marginBottom:14},
+  reputationHeadline:{color:'#34D399',fontSize:20,fontWeight:'900'},
+  profileBadge:{color:'#34D399',fontSize:11,letterSpacing:1.4,fontWeight:'900',marginTop:7},
+  reputationLine:{color:'#C1CAD4',fontSize:12,lineHeight:18,marginTop:7},
 });
