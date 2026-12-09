@@ -969,9 +969,11 @@ export default function App() {
               <Text style={styles.chatStatusText}>
                 {chatRequest?.status === 'completed'
                   ? 'Completed'
-                  : chatRequest?.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && chatRequest.helper_completed_at))
+                  : ((chatRequest.requester_id === session?.user?.id && chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && chatRequest.helper_completed_at))
                     ? 'Your confirmation saved · Waiting for the other side'
-                    : 'Accepted · Waiting for both-side completion'}
+                    : (chatRequest?.requester_completed_at || chatRequest?.helper_completed_at)
+                      ? 'Partner confirmed · Your confirmation pending'
+                      : 'Accepted · Waiting for both-side completion'}
               </Text>
             </View>
             <ScrollView style={{ maxHeight:340 }} keyboardShouldPersistTaps="handled">
@@ -982,7 +984,7 @@ export default function App() {
               <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Write a message..." placeholderTextColor="#77808f" style={[styles.chatInput,{flex:1}]} />
               <TouchableOpacity style={styles.acceptGlass} onPress={sendChatMessage} disabled={busy || !chatDraft.trim()}><Text style={styles.acceptText}>Send</Text></TouchableOpacity>
             </View> : null}
-            {chatRequest?.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : chatRequest?.status === 'accepted' ? <Text style={styles.badgeText}>Waiting for the other side to confirm</Text> : null}
+            {chatRequest?.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : null}
           </View></View>
         </Modal>
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
