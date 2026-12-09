@@ -1,12 +1,13 @@
 import 'react-native-url-polyfill/auto';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, SafeAreaView,
+  ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Platform, SafeAreaView,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
 import WebView from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import { createClient, processLock } from '@supabase/supabase-js';
 
 const SUPABASE_URL = 'https://lcaeyihygysnmepghdud.supabase.co';
@@ -53,6 +54,7 @@ export default function App() {
   const [postTitle, setPostTitle] = useState('');
   const [postDescription, setPostDescription] = useState('');
   const [postCategory, setPostCategory] = useState('general');
+  const [postMedia, setPostMedia] = useState(null);
   const [feedLoading, setFeedLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
   const [requestTitle, setRequestTitle] = useState('');
@@ -68,8 +70,8 @@ export default function App() {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatDraft, setChatDraft] = useState('');
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
-  const [profileRating, setProfileRating] = useState(null);
-  const [ratingDraft, setRatingDraft] = useState(5);
+  const [profileReputation, setProfileReputation] = useState(null);
+  const [ratingDraft, setRatingDraft] = useState({ bodyLanguage: 5, style: 5, reputation: 5 });
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
 
   useEffect(() => {
@@ -106,8 +108,8 @@ export default function App() {
       id: user.id, email: user.email || null,
     }, { onConflict: 'id' });
     if (error) console.warn('Profile setup:', error.message);
-    const { data: ratingData } = await supabase.rpc('get_user_rating', { target_user_id: user.id });
-    setProfileRating(ratingData?.[0] || { average_rating: 0, rating_count: 0 });
+    const { data: reputationData } = await supabase.rpc('get_user_reputation', { target_user_id: user.id });
+    setProfileReputation(reputationData?.[0] || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
   }
 
   async function submitPasswordAuth() {
@@ -150,22 +152,38 @@ export default function App() {
     return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
   }
 
+  async function loadPublicReputations(userIds) {
+    const ids = [...new Set((userIds || []).filter(Boolean))];
+    if (!ids.length) return {};
+    const { data, error } = await supabase.rpc('get_public_reputation', { target_user_ids: ids });
+    if (error) throw error;
+    return Object.fromEntries((data || []).map(profile => [profile.user_id, profile]));
+  }
+
+  function reputationBadge(profile) {
+    const score = Number(profile?.overall_reputation_score || 0);
+    const count = Number(profile?.rating_count || 0);
+    if (!count) return 'NEW MEMBER';
+    if (score >= 4.5 && count >= 5) return 'TOP TRUST';
+    if (score >= 4) return 'TRUSTED';
+    return 'RATED MEMBER';
+  }
+
   async function loadFeed(location = coords) {
     setFeedLoading(true);
     try {
       const { data, error } = await supabase.from('local_posts')
-        .select('id,user_id,title,description,category,latitude,longitude,created_at')
+        .select('id,user_id,title,description,category,media_url,media_type,latitude,longitude,created_at')
         .eq('status', 'active')
         .order('created_at', { ascending: false })
         .limit(100);
       if (error) throw error;
-      let visible = data || [];
-      if (location) {
-        visible = visible
-          .map(post => ({ ...post, distance: distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) }))
-          .filter(post => Number.isFinite(post.distance) && post.distance <= 10)
-          .sort((a, b) => a.distance - b.distance);
-      }
+      const profiles = await loadPublicReputations((data || []).map(post => post.user_id));
+      const visible = (data || []).map(post => ({
+        ...post,
+        profile: profiles[post.user_id] || null,
+        distance: location ? distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) : null,
+      }));
       setPosts(visible);
     } catch (error) {
       Alert.alert('Feed load nahi hua', error?.message || 'Please try again.');
@@ -174,10 +192,31 @@ export default function App() {
     }
   }
 
+  async function choosePostMedia() {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Media permission', 'Photo ya video chunne ke liye gallery permission allow karein.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      allowsEditing: false,
+      quality: 0.8,
+      videoMaxDuration: 60,
+    });
+    if (result.canceled || !result.assets?.length) return;
+    const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > 20 * 1024 * 1024) {
+      Alert.alert('File badi hai', '20 MB tak ki photo/video select karein.');
+      return;
+    }
+    setPostMedia({ ...asset, mediaType: asset.type === 'video' ? 'video' : 'image' });
+  }
+
   async function createPost() {
-    const title = postTitle.trim();
-    if (title.length < 3) {
-      Alert.alert('Title likhein', 'Post title kam se kam 3 characters ka hona chahiye.');
+    const title = postTitle.trim() || postDescription.trim().slice(0, 110);
+    if (!title && !postMedia) {
+      Alert.alert('Post likhein', 'Text, photo ya video me se kuch add karein.');
       return;
     }
     if (!coords) {
@@ -186,16 +225,32 @@ export default function App() {
     }
     setBusy(true);
     try {
+      let mediaUrl = null;
+      let mediaType = null;
+      if (postMedia?.uri) {
+        const response = await fetch(postMedia.uri);
+        const fileBuffer = await response.arrayBuffer();
+        const mimeType = postMedia.mimeType || (postMedia.mediaType === 'video' ? 'video/mp4' : 'image/jpeg');
+        const extension = (mimeType.split('/')[1] || 'jpg').replace('quicktime', 'mov');
+        const path = session.user.id + '/' + Date.now() + '.' + extension;
+        const { error: uploadError } = await supabase.storage.from('community-media')
+          .upload(path, fileBuffer, { contentType: mimeType, upsert: false });
+        if (uploadError) throw uploadError;
+        mediaUrl = supabase.storage.from('community-media').getPublicUrl(path).data.publicUrl;
+        mediaType = postMedia.mediaType;
+      }
       const { error } = await supabase.from('local_posts').insert({
-        user_id: session.user.id, title,
+        user_id: session.user.id, title: title || (postMedia.mediaType === 'video' ? 'Video post' : 'Photo post'),
         description: postDescription.trim() || null,
         category: postCategory.trim() || 'general',
+        media_url: mediaUrl, media_type: mediaType,
         latitude: coords.latitude, longitude: coords.longitude, status: 'active',
       });
       if (error) throw error;
       setPostTitle('');
       setPostDescription('');
-      Alert.alert('Post published', 'Aapki post nearby feed aur map par add ho gayi.');
+      setPostMedia(null);
+      Alert.alert('Post published', 'Aapki post sabhi signed-in users ki feed me dikh sakti hai.');
       await loadFeed();
     } catch (error) {
       Alert.alert('Post publish nahi hui', error?.message || 'Please try again.');
@@ -219,7 +274,12 @@ export default function App() {
       ]);
       if (requestResult.error) throw requestResult.error;
       if (messageResult.error) throw messageResult.error;
-      setFavorRequests(requestResult.data || []);
+      const requestProfiles = await loadPublicReputations((requestResult.data || []).flatMap(item => [item.requester_id, item.accepted_by]));
+      setFavorRequests((requestResult.data || []).map(item => ({
+        ...item,
+        requesterProfile: requestProfiles[item.requester_id] || null,
+        helperProfile: requestProfiles[item.accepted_by] || null,
+      })));
       setBroadcasts(messageResult.data || []);
       const ratingResult = await supabase.from('favor_ratings')
         .select('favor_request_id').eq('rater_id', session.user.id);
@@ -259,7 +319,7 @@ export default function App() {
       if (error) throw error;
       setRequestTitle('');
       setRequestDescription('');
-      Alert.alert('Request broadcast ho gayi', 'Yeh request sirf 10 km radius ke eligible users ko dikhegi.');
+      Alert.alert('Request post ho gayi', 'Ab yeh sabhi signed-in users ko dikh sakti hai; accept sirf 10 km ke andar hoga.');
       await loadMilestone4();
     } catch (error) {
       Alert.alert('Request post nahi hui', error?.message || 'Please try again.');
@@ -348,8 +408,8 @@ export default function App() {
     setChatMessages([]);
     const partnerId = request.requester_id === session.user.id ? request.accepted_by : request.requester_id;
     if (partnerId) {
-      const { data, error } = await supabase.rpc('get_user_rating', { target_user_id: partnerId });
-      if (!error) setChatPartnerRating(data?.[0] || { average_rating: 0, rating_count: 0 });
+      const { data, error } = await supabase.rpc('get_user_reputation', { target_user_id: partnerId });
+      if (!error) setChatPartnerRating(data?.[0] || null);
     }
     try { await loadChatMessages(request.id); }
     catch (error) { Alert.alert('Chat load nahi hua', error?.message || 'Please retry.'); }
@@ -388,21 +448,26 @@ export default function App() {
   }
 
   async function submitFavorRating(request) {
-    const ratedUserId = request.requester_id === session.user.id ? request.accepted_by : request.requester_id;
-    if (!ratedUserId) return;
+    if (request.requester_id !== session.user.id || !request.accepted_by) return;
+    const ratedUserId = request.accepted_by;
+    const overall = (ratingDraft.bodyLanguage + ratingDraft.style + ratingDraft.reputation) / 3;
     setBusy(true);
     try {
       const { error } = await supabase.from('favor_ratings').insert({
         favor_request_id: request.id,
         rater_id: session.user.id,
         rated_user_id: ratedUserId,
-        rating: ratingDraft,
+        rating: overall,
+        body_language_rating: ratingDraft.bodyLanguage,
+        style_rating: ratingDraft.style,
+        reputation_rating: ratingDraft.reputation,
       });
       if (error) throw error;
       setRatedRequestIds(current => [...current, request.id]);
-      const { data: updatedPartnerRating } = await supabase.rpc('get_user_rating', { target_user_id: ratedUserId });
+      const { data: updatedPartnerRating } = await supabase.rpc('get_user_reputation', { target_user_id: ratedUserId });
       setChatPartnerRating(updatedPartnerRating?.[0] || chatPartnerRating);
-      Alert.alert('Rating saved', 'Aapki ' + ratingDraft + '-star rating profile par count hogi.');
+      await ensureProfile(session.user);
+      Alert.alert('Rating saved', 'Teeno ratings helper ki reputation profile me update ho gayi hain.');
     } catch (error) {
       Alert.alert('Rating save nahi hui', error?.message || 'Please try again.');
     } finally {
@@ -532,10 +597,11 @@ export default function App() {
               <Text style={styles.eyebrow}>MILESTONE 2 + 3</Text>
               <Text style={styles.heading}>Nearby community</Text>
               <Text style={styles.subheading}>Signed in as {session?.user?.email || 'your account'}.</Text>
-              <Text style={styles.infoText}>
-                Your profile rating: {Number(profileRating?.average_rating || 0).toFixed(2)} ★
-                ({profileRating?.rating_count || 0} ratings)
-              </Text>
+              <View style={styles.reputationPanel}>
+                <Text style={styles.reputationHeadline}>Reputation Score · {Number(profileReputation?.overall_reputation_score || 0).toFixed(2)} / 5 ★</Text>
+                <Text style={styles.reputationLine}>Body Language {Number(profileReputation?.body_language_score || 0).toFixed(2)} · Style {Number(profileReputation?.style_score || 0).toFixed(2)} · Reputation {Number(profileReputation?.reputation_score || 0).toFixed(2)}</Text>
+                <Text style={styles.footnote}>{profileReputation?.rating_count || 0} completed-task ratings · {reputationBadge(profileReputation)}</Text>
+              </View>
 
               <View style={styles.infoCard}>
                 <Text style={styles.infoTitle}>Your location</Text>
@@ -548,10 +614,17 @@ export default function App() {
 
               <View style={styles.infoCard}>
                 <Text style={styles.infoTitle}>Share with your neighbourhood</Text>
-                <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="Post title"
-                  placeholderTextColor="#718096" style={styles.input} maxLength={90} />
-                <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="What would you like to share?"
+                <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="What's happening? (optional title)"
+                  placeholderTextColor="#718096" style={styles.input} maxLength={110} />
+                <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="Write a post..."
                   placeholderTextColor="#718096" style={[styles.input, styles.multiline]} multiline />
+                <TouchableOpacity style={styles.secondaryButton} onPress={choosePostMedia} disabled={busy}>
+                  <Text style={styles.secondaryText}>＋ Photo / Video add karein (20 MB max)</Text>
+                </TouchableOpacity>
+                {postMedia ? <View style={styles.mediaPreview}>
+                  {postMedia.mediaType === 'image' ? <Image source={{ uri: postMedia.uri }} style={styles.mediaPreviewImage} /> : <Text style={styles.infoText}>▶ Video selected: {postMedia.fileName || 'Selected video'}</Text>}
+                  <TouchableOpacity onPress={() => setPostMedia(null)}><Text style={styles.link}>Remove media</Text></TouchableOpacity>
+                </View> : null}
                 <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category (e.g. help, alert, general)"
                   placeholderTextColor="#718096" style={styles.input} maxLength={30} />
                 <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
@@ -563,7 +636,7 @@ export default function App() {
               <View style={styles.infoCard}>
                 <Text style={styles.eyebrow}>MILESTONE 4</Text>
                 <Text style={styles.infoTitle}>Mujhe Yeh Chahiye · Local help</Text>
-                <Text style={styles.infoText}>GPS se location auto-fill karein ya neeche latitude/longitude manually enter karein. Request aur broadcast dono 10 km ke andar hi visible honge.</Text>
+                <Text style={styles.infoText}>Requests sabhi signed-in users ko dikhengi. Accept sirf creator se 10 km ke andar ke users kar sakte hain.</Text>
                 <Text style={styles.label}>Location latitude</Text>
                 <TextInput value={requestLat} onChangeText={setRequestLat} placeholder="e.g. 25.5941"
                   placeholderTextColor="#718096" keyboardType="decimal-pad" style={styles.input} />
@@ -602,31 +675,41 @@ export default function App() {
                       <Text style={styles.postTitle}>{item.title}</Text>
                       {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
                       <Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()}</Text>
-                      {item.status === 'open' && !isMine ? (
+                      <Text style={styles.infoText}>Posted by {item.requesterProfile?.display_name || 'Community member'} · Reputation {Number(item.requesterProfile?.overall_reputation_score || 0).toFixed(2)} ★ · {reputationBadge(item.requesterProfile)}</Text>
+                      {item.status === 'open' && !isMine && coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 10 ? (
                         <TouchableOpacity style={styles.primaryButton} onPress={() => acceptFavorRequest(item.id)} disabled={busy}>
-                          <Text style={styles.primaryText}>Accept request</Text>
+                          <Text style={styles.primaryText}>Accept request · within 10 km</Text>
                         </TouchableOpacity>
+                      ) : null}
+                      {item.status === 'open' && !isMine && (!coords || distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) > 10) ? (
+                        <Text style={styles.postDistance}>Accept ke liye 10 km ke andar hona aur location enable karna zaroori hai.</Text>
                       ) : null}
                       {(item.status === 'accepted' || item.status === 'completed') && (isMine || isAcceptedByMe) ? (
                         <TouchableOpacity style={styles.secondaryButton} onPress={() => openChat(item)}>
                           <Text style={styles.secondaryText}>Open 1-on-1 Chat</Text>
                         </TouchableOpacity>
                       ) : null}
-                      {item.status === 'completed' && (isMine || isAcceptedByMe) && !ratedRequestIds.includes(item.id) ? (
+                      {item.status === 'completed' && isMine && !ratedRequestIds.includes(item.id) ? (
                         <View style={{ marginTop: 10 }}>
-                          <Text style={styles.infoText}>Doosre user ko rating dein:</Text>
-                          <View style={{ flexDirection: 'row', justifyContent: 'center', marginVertical: 8 }}>
-                            {[1,2,3,4,5].map(star => (
-                              <TouchableOpacity key={star} onPress={() => setRatingDraft(star)} style={{ padding: 7 }}>
-                                <Text style={{ color: star <= ratingDraft ? '#ffd166' : '#718096', fontSize: 26 }}>★</Text>
-                              </TouchableOpacity>
-                            ))}
-                          </View>
+                          <Text style={styles.infoText}>Helper ko rate karein:</Text>
+                          {[{ key: 'bodyLanguage', label: 'Body Language' }, { key: 'style', label: 'Style' }, { key: 'reputation', label: 'Reputation' }].map(category => (
+                            <View key={category.key} style={{ marginTop: 8 }}>
+                              <Text style={styles.label}>{category.label}</Text>
+                              <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
+                                {[1,2,3,4,5].map(star => (
+                                  <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({ ...current, [category.key]: star }))} style={{ padding: 7 }}>
+                                    <Text style={{ color: star <= ratingDraft[category.key] ? '#ffd166' : '#718096', fontSize: 26 }}>★</Text>
+                                  </TouchableOpacity>
+                                ))}
+                              </View>
+                            </View>
+                          ))}
                           <TouchableOpacity style={styles.primaryButton} onPress={() => submitFavorRating(item)} disabled={busy}>
-                            <Text style={styles.primaryText}>Submit {ratingDraft}-star rating</Text>
+                            <Text style={styles.primaryText}>Submit 3-category rating</Text>
                           </TouchableOpacity>
                         </View>
                       ) : null}
+                      {item.status === 'completed' && isAcceptedByMe ? <Text style={styles.infoText}>Task creator aapke completed task ke baad rating de sakta hai.</Text> : null}
                       {item.status === 'completed' && ratedRequestIds.includes(item.id) ? (
                         <Text style={styles.infoText}>Aap is request ke liye rating de chuke hain.</Text>
                       ) : null}
@@ -641,10 +724,7 @@ export default function App() {
                 {chatRequest ? (
                   <View style={styles.postCard}>
                     <Text style={styles.infoTitle}>1-on-1 Chat · {chatRequest.title}</Text>
-                    <Text style={styles.infoText}>
-                      Profile rating: {Number(chatPartnerRating?.average_rating || 0).toFixed(2)} ★
-                      ({chatPartnerRating?.rating_count || 0} ratings)
-                    </Text>
+                    <Text style={styles.infoText}>Reputation {Number(chatPartnerRating?.overall_reputation_score || 0).toFixed(2)} ★ · Body {Number(chatPartnerRating?.body_language_score || 0).toFixed(2)} · Style {Number(chatPartnerRating?.style_score || 0).toFixed(2)} · Trust {Number(chatPartnerRating?.reputation_score || 0).toFixed(2)}</Text>
                     <View style={{ maxHeight: 260 }}>
                       <ScrollView nestedScrollEnabled>
                         {chatMessages.map(message => (
@@ -715,8 +795,12 @@ export default function App() {
                         <Text style={styles.postCategory}>{(post.category || 'general').toUpperCase()}</Text>
                         {typeof post.distance === 'number' ? <Text style={styles.postDistance}>{post.distance.toFixed(1)} km away</Text> : null}
                       </View>
+                      <Text style={styles.postAuthor}>{post.profile?.display_name || 'Community member'} · {reputationBadge(post.profile)}</Text>
                       <Text style={styles.postTitle}>{post.title}</Text>
                       {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
+                      <Text style={styles.reputationLine}>Reputation {Number(post.profile?.overall_reputation_score || 0).toFixed(2)} ★ · Body {Number(post.profile?.body_language_score || 0).toFixed(1)} · Style {Number(post.profile?.style_score || 0).toFixed(1)} · Trust {Number(post.profile?.reputation_score || 0).toFixed(1)}</Text>
+                      {post.media_type === 'image' && post.media_url ? <Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /> : null}
+                      {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => Linking.openURL(post.media_url)}><Text style={styles.videoText}>▶ Video dekhein</Text></TouchableOpacity> : null}
                       <Text style={styles.postDate}>{new Date(post.created_at).toLocaleString()}</Text>
                     </View>
                   ))}
@@ -738,7 +822,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#08111f' },
   flex: { flex: 1 },
-  container: { flexGrow: 1, padding: 22, justifyContent: 'center' },
+  container: { flexGrow: 1, padding: 22, paddingTop: Platform.OS === 'android' ? 34 : 22, justifyContent: 'center' },
   brandRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 30, gap: 12 },
   logo: { width: 48, height: 48, borderRadius: 16, backgroundColor: '#69e3c1', alignItems: 'center', justifyContent: 'center' },
   logoText: { color: '#071522', fontSize: 26, fontWeight: '900' },
@@ -757,6 +841,15 @@ const styles = StyleSheet.create({
   feedHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 8 },
   multiline: { minHeight: 82, textAlignVertical: 'top', paddingTop: 12 },
   postCard: { backgroundColor: '#0a1626', borderColor: '#263951', borderWidth: 1, borderRadius: 16, padding: 15, marginBottom: 11 },
+  reputationPanel: { backgroundColor: '#0a1626', borderColor: '#34516a', borderWidth: 1, borderRadius: 15, padding: 14, marginBottom: 14 },
+  reputationHeadline: { color: '#69e3c1', fontSize: 18, fontWeight: '900' },
+  reputationLine: { color: '#9eb1c7', fontSize: 11, lineHeight: 17, marginTop: 6 },
+  postAuthor: { color: '#c9d8e8', fontSize: 12, fontWeight: '700', marginBottom: 7 },
+  mediaPreview: { marginTop: 10, marginBottom: 12, backgroundColor: '#13243a', borderRadius: 12, padding: 8 },
+  mediaPreviewImage: { width: '100%', height: 180, borderRadius: 10 },
+  feedImage: { width: '100%', height: 220, borderRadius: 12, marginTop: 10, backgroundColor: '#13243a' },
+  videoCard: { minHeight: 150, borderRadius: 12, marginTop: 10, backgroundColor: '#13243a', alignItems: 'center', justifyContent: 'center' },
+  videoText: { color: '#69e3c1', fontWeight: '800', fontSize: 16 },
   postMeta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   postCategory: { color: '#69e3c1', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   postDistance: { color: '#9aa9bd', fontSize: 11 },
