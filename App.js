@@ -60,11 +60,14 @@ class KarmicErrorBoundary extends React.Component {
       const errorUtils = global.ErrorUtils;
       if (errorUtils?.setGlobalHandler) {
         this.previousGlobalHandler = errorUtils.getGlobalHandler?.() || null;
-        errorUtils.setGlobalHandler((error, isFatal) => {
-          const message = error?.message || String(error || 'Unknown JavaScript error');
-          const details = [error?.stack, isFatal ? 'Fatal JavaScript error' : 'JavaScript runtime error'].filter(Boolean).join('\n\n');
-          this.setState({ error: new Error(message), details });
-        });
+        this.globalErrorHandler = (error, isFatal) => {
+          console.error('[Karmic uncaught JavaScript error]', error?.stack || error?.message || error, { isFatal: !!isFatal });
+          // Keep React Native's original fatal-error handling and diagnostics intact.
+          if (this.previousGlobalHandler && this.previousGlobalHandler !== this.globalErrorHandler) {
+            this.previousGlobalHandler(error, isFatal);
+          }
+        };
+        errorUtils.setGlobalHandler(this.globalErrorHandler);
       }
     } catch (error) {
       console.warn('Karmic global error handler setup:', error?.message || error);
@@ -159,6 +162,23 @@ function AppContent() {
   const [notifications, setNotifications] = useState([]);
   const [notificationsVisible, setNotificationsVisible] = useState(false);
 
+  async function runStartupTasks(user) {
+    const results = await Promise.allSettled([
+      ensureProfile(user),
+      loadFeed(undefined, user.id),
+      loadMilestone4(user.id),
+      loadNotifications(user.id),
+      loadBlockedUsers(user.id),
+    ]);
+    const failures = results.filter(result => result.status === 'rejected')
+      .map(result => result.reason?.message || String(result.reason));
+    if (failures.length) {
+      const message = 'Kuch startup data load nahi hua: ' + failures.join(' | ');
+      console.warn('[Karmic startup tasks]', message);
+      setStartupError(message);
+    }
+  }
+
   useEffect(() => {
     let mounted = true;
     let authSubscription = null;
@@ -170,13 +190,7 @@ function AppContent() {
         const activeSession = data.session;
         setSession(activeSession);
         setScreen('home');
-        await Promise.allSettled([
-          ensureProfile(activeSession.user),
-          loadFeed(undefined, activeSession.user.id),
-          loadMilestone4(activeSession.user.id),
-          loadNotifications(activeSession.user.id),
-          loadBlockedUsers(activeSession.user.id),
-        ]);
+        await runStartupTasks(activeSession.user);
       } catch (error) {
         console.warn('[Karmic startup/session]', error?.stack || error?.message || error);
         if (mounted) setStartupError(error?.message || String(error));
@@ -192,13 +206,7 @@ function AppContent() {
           setScreen('home');
           setTimeout(() => {
             if (!mounted) return;
-            Promise.allSettled([
-              ensureProfile(nextSession.user),
-              loadFeed(undefined, nextSession.user.id),
-              loadMilestone4(nextSession.user.id),
-              loadNotifications(nextSession.user.id),
-              loadBlockedUsers(nextSession.user.id),
-            ]).catch(error => {
+            runStartupTasks(nextSession.user).catch(error => {
               console.warn('[Karmic auth listener]', error?.stack || error?.message || error);
               if (mounted) setStartupError(error?.message || String(error));
             });
@@ -342,8 +350,13 @@ function AppContent() {
 
   async function loadBlockedUsers(userId = session?.user?.id) {
     if (!userId) return;
-    const { data, error } = await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', userId);
-    if (!error) setBlockedUserIds((data || []).map(row => row.blocked_user_id));
+    try {
+      const { data, error } = await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', userId);
+      if (error) throw error;
+      setBlockedUserIds((data || []).map(row => row.blocked_user_id));
+    } catch (error) {
+      console.warn('[Karmic blocked-users load]', error?.stack || error?.message || error);
+    }
   }
 
   async function loadNotifications(userId = session?.user?.id) {
@@ -730,7 +743,7 @@ function AppContent() {
   useEffect(() => {
     if (!chatRequest?.id) return undefined;
     const requestId = chatRequest.id;
-    loadChatMessages(requestId).catch(() => {});
+    loadChatMessages(requestId).catch(error => console.warn('[Karmic chat initial load]', error?.stack || error?.message || error));
     const refreshTaskStatus = async () => {
       try {
         const { data, error } = await supabase.from('favor_requests')
@@ -864,7 +877,7 @@ function AppContent() {
             <View style={{ marginBottom: 12, padding: 13, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(52,211,153,0.35)' }}>
               <Text style={{ color: '#34D399', fontSize: 11, fontWeight: '900' }}>STARTUP WARNING • SAFE MODE</Text>
               <Text selectable style={{ color: '#F5F7FA', fontSize: 12, lineHeight: 18, marginTop: 6 }}>{startupError}</Text>
-              <TouchableOpacity onPress={() => { setStartupError(null); supabase.auth.getSession().then(({ data, error }) => { if (error) throw error; if (data?.session) { setSession(data.session); setScreen('home'); return Promise.allSettled([ensureProfile(data.session.user), loadFeed(undefined, data.session.user.id), loadMilestone4(data.session.user.id), loadNotifications(data.session.user.id), loadBlockedUsers(data.session.user.id)]); } }).catch(error => setStartupError(error?.message || String(error))); }} style={{ marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: 'rgba(52,211,153,0.14)' }}>
+              <TouchableOpacity onPress={() => { setStartupError(null); supabase.auth.getSession().then(({ data, error }) => { if (error) throw error; if (data?.session) { setSession(data.session); setScreen('home'); return runStartupTasks(data.session.user); } }).catch(error => setStartupError(error?.message || String(error))); }} style={{ marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: 'rgba(52,211,153,0.14)' }}>
                 <Text style={{ color: '#B9F5DC', fontSize: 11, fontWeight: '800' }}>Retry startup</Text>
               </TouchableOpacity>
             </View>
