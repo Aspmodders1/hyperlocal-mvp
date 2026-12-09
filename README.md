@@ -1,4 +1,4 @@
-# Hyperlocal MVP — Milestones 1–4
+# Hyperlocal MVP — Milestones 1–5
 
 Expo React Native app with Supabase email/password authentication, optional foreground location, nearby community feed, interactive map, and local favor requests/broadcasts.
 
@@ -35,6 +35,14 @@ Expo React Native app with Supabase email/password authentication, optional fore
 - The database checks the radius; this is not just a client-side filter. A user must enable location and have latitude/longitude saved in their profile to receive nearby content.
 - Request owners and assigned helpers can still view their own/involved request records.
 
+## Milestone 5 — Private 1-on-1 chat and ratings
+- Accepting a favor request opens a private chat between the requester and the accepted helper.
+- Chat history is stored in `public.messages` with `favor_request_id`; live updates use Supabase Realtime.
+- RLS permits direct chat reads/writes only for the requester and the accepted helper on that exact accepted/completed request. Local broadcasts remain separate and keep their 10 km visibility rule.
+- Once a request is completed, both participants can submit one 1–5 star rating for the other participant.
+- `public.favor_ratings` stores ratings; `public.get_user_rating(user_id)` returns only the average and count for profile display.
+- The chat header displays the other participant's profile average rating.
+
 ## Supabase
 Project URL: https://lcaeyihygysnmepghdud.supabase.co
 
@@ -56,5 +64,5 @@ Tables used:
 ## Current limitations
 - Map/feed queries are capped at 100 records.
 - GPS-based recipient visibility uses the last location saved to the user's profile; refresh location when moving.
-- Broadcast messages currently support text only. Media upload, request chat, and push notifications are not implemented.
+- Broadcast and 1-on-1 chat messages currently support text only. Media upload and push notifications are not implemented.
 - Do not treat a user-entered request pin as proof of the user's current location; receiving radius is calculated from the recipient's saved GPS coordinates.
