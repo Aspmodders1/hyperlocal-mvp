@@ -1,4 +1,4 @@
-name: Android Preview APK
+name: Karmic Code Validation
 
 on:
   workflow_dispatch:
@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  build-android-apk:
-    name: Validate and build Android APK
+  validate:
+    name: Validate Expo app (no APK build)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -29,15 +29,5 @@ jobs:
           npx expo config --type public --json > /tmp/expo-config.json
           node -e "JSON.parse(require('fs').readFileSync('/tmp/expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
 
-      - name: Check JavaScript bundle
-        run: npx expo export --platform android --output-dir /tmp/hyperlocal-export
-
-      - name: Link or create Expo project
-        run: npx eas-cli@latest project:init --force --non-interactive
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-
-      - name: Build installable APK
-        run: npx eas-cli@latest build --platform android --profile preview --non-interactive --wait
-        env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      - name: Validate Android JavaScript bundle
+        run: npx expo export --platform android --output-dir /tmp/karmic-export
