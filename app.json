@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Hyperlocal MVP",
+    "name": "Karmic",
     "slug": "hyperlocal-mvp",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -19,15 +19,15 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Hyperlocal uses your location to show nearby community activity."
+          "locationWhenInUsePermission": "Karmic uses your location to show nearby community activity."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Hyperlocal lets you attach photos and videos to community posts.",
-          "cameraPermission": "Hyperlocal uses the camera only when you choose to capture media.",
-          "microphonePermission": "Hyperlocal uses microphone access only for video recording you choose."
+          "photosPermission": "Karmic lets you attach photos and videos to community posts.",
+          "cameraPermission": "Karmic uses the camera only when you choose to capture media.",
+          "microphonePermission": "Karmic uses microphone access only for video recording you choose."
         }
       ]
     ]
