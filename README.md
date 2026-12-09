@@ -66,3 +66,16 @@ Tables used:
 - GPS-based recipient visibility uses the last location saved to the user's profile; refresh location when moving.
 - Broadcast and 1-on-1 chat messages currently support text only. Media upload and push notifications are not implemented.
 - Do not treat a user-entered request pin as proof of the user's current location; receiving radius is calculated from the recipient's saved GPS coordinates.
+
+
+## Build an installable Android APK (GitHub Actions + EAS)
+
+1. Create an Expo access token in your Expo account.
+2. In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**.
+3. Set the secret name to `EXPO_TOKEN` and paste the token as its value. Never commit the token.
+4. Open **Actions → Android Preview APK → Run workflow**.
+5. Open the workflow run logs. The EAS CLI prints the build details URL; open it on your phone and tap the APK download/install link.
+
+The workflow validates the Expo config and Android JavaScript bundle, then creates/links the EAS project (if needed) and requests an internal-distribution APK. The APK is built on EAS cloud builders, not on your phone. EAS free-plan build limits apply.
+
+If the EAS project is not yet linked, the first workflow run uses the account associated with `EXPO_TOKEN` to initialize it. Keep the generated Expo project linked to this repository for subsequent builds.
