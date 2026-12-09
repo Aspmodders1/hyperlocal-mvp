@@ -26,16 +26,16 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 const MAP_HTML = [
   '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">',
   '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">',
-  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0B0E14}.leaflet-control-attribution{font-size:9px}.pin-wrap{background:transparent;border:0}.pin{width:30px;height:30px;border-radius:11px;border:2px solid #0B0E14;display:flex;align-items:center;justify-content:center;font:800 12px Arial;color:#06251A;box-shadow:0 2px 9px rgba(0,0,0,.35)}.pin-post{background:#34D399}.pin-request{background:#8BE9C2}.leaflet-tooltip{background:#151C25;color:#F5F7FA;border:1px solid rgba(52,211,153,.35);box-shadow:none}</style></head><body><div id="map"></div>',
+  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0B0E14}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div>',
   '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>',
   'const data=__MAP_DATA__;const map=L.map("map",{zoomControl:true,preferCanvas:true}).setView([22.5,79],5);',
   'L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);',
-  'const bounds=[];(data.items||[]).forEach(function(item){if(!Number.isFinite(item.lat)||!Number.isFinite(item.lng))return;',
-  'const isRequest=item.type==="request";const icon=L.divIcon({className:"pin-wrap",html:"<div class=\\"pin "+(isRequest?"pin-request":"pin-post")+"\\">"+(isRequest?"R":"P")+"</div>",iconSize:[30,30],iconAnchor:[15,15]});',
-  'const marker=L.marker([item.lat,item.lng],{icon:icon}).addTo(map);marker.bindTooltip(isRequest?"Request":"Community post",{direction:"top",offset:[0,-12]});',
+  'const bounds=[];const renderer=L.canvas({padding:0.25});(data.items||[]).forEach(function(item){if(!Number.isFinite(item.lat)||!Number.isFinite(item.lng))return;',
+  'const isRequest=item.type==="request";const marker=L.circleMarker([item.lat,item.lng],{renderer:renderer,radius:7,color:"#0B0E14",weight:2,fillColor:isRequest?"#F5F7FA":"#34D399",fillOpacity:1}).addTo(map);',
   'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:item.type,id:item.id}));});bounds.push([item.lat,item.lng]);});',
-  'if(data.coords&&Number.isFinite(data.coords.latitude)&&Number.isFinite(data.coords.longitude)){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map).bindTooltip("You are here");bounds.push([data.coords.latitude,data.coords.longitude]);}',
-  'if(bounds.length){map.fitBounds(bounds,{padding:[32,32],maxZoom:14});}setTimeout(function(){map.invalidateSize();},250);',
+  'if(data.coords&&Number.isFinite(data.coords.latitude)&&Number.isFinite(data.coords.longitude)){L.circleMarker([data.coords.latitude,data.coords.longitude],{renderer:renderer,radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map);bounds.push([data.coords.latitude,data.coords.longitude]);}',
+  'if(bounds.length){map.fitBounds(bounds,{padding:[24,24],maxZoom:14});}else if(data.coords){map.setView([data.coords.latitude,data.coords.longitude],13);}',
+  'setTimeout(function(){map.invalidateSize();},150);',
   '</script></body></html>'
 ].join('');
 
@@ -514,10 +514,23 @@ export default function App() {
 
   useEffect(() => {
     if (!session?.user?.id) return undefined;
+    let refreshTimer = null;
+    const refreshMapData = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        loadFeed(undefined, session.user.id);
+        loadMilestone4(session.user.id);
+      }, 350);
+    };
     const channel = supabase.channel('karmic-notifications-' + session.user.id)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => { loadNotifications(session.user.id); loadMilestone4(session.user.id); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'local_posts' }, refreshMapData)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'favor_requests' }, refreshMapData)
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      supabase.removeChannel(channel);
+    };
   }, [session?.user?.id]);
 
   useEffect(() => {
@@ -748,27 +761,37 @@ export default function App() {
                       <View style={styles.mapPreviewTop}>
                         <View style={{flex:1}}>
                           <Text style={styles.mapPreviewName}>{selectedMapProfile?.display_name || 'Community member'}</Text>
-                          <Text style={styles.mapPreviewMeta}>{selectedMapPin.type === 'request' ? (selectedMapItem.status === 'open' ? 'Open request' : 'In progress') : 'Community post'}{selectedMapDistance !== null ? ' · ' + (selectedMapDistance <= 10 ? 'Within 10 km' : selectedMapDistance.toFixed(1) + ' km away') : ' · Enable location for distance'}</Text>
+                          <Text style={styles.mapPreviewMeta}>{selectedMapPin.type === 'request' ? (selectedMapItem.status === 'open' ? 'Request' : 'In progress') : 'Post'}{selectedMapDistance !== null ? ' · ' + (selectedMapDistance <= 10 ? 'within 10 km' : selectedMapDistance.toFixed(1) + ' km away') : ' · Distance unavailable'}</Text>
                         </View>
                         <TouchableOpacity onPress={() => setSelectedMapPin(null)} style={styles.mapPreviewClose}><Text style={styles.mapPreviewCloseText}>×</Text></TouchableOpacity>
                       </View>
                       <Text style={styles.mapPreviewTitle}>{selectedMapItem.title || (selectedMapPin.type === 'request' ? 'Local request' : 'Community post')}</Text>
                       {selectedMapItem.description ? <Text style={styles.mapPreviewDescription} numberOfLines={2}>{selectedMapItem.description}</Text> : null}
                       <View style={styles.mapReputationRow}>
-                        <Text style={styles.mapReputationChip}>Body {Number(selectedMapProfile?.body_language_score || 0).toFixed(1)}</Text>
+                        <Text style={styles.mapReputationChip}>Body Language {Number(selectedMapProfile?.body_language_score || 0).toFixed(1)}</Text>
                         <Text style={styles.mapReputationChip}>Style {Number(selectedMapProfile?.style_score || 0).toFixed(1)}</Text>
-                        <Text style={styles.mapReputationChip}>Rep {Number(selectedMapProfile?.reputation_score || 0).toFixed(1)}</Text>
+                        <Text style={styles.mapReputationChip}>Reputation {Number(selectedMapProfile?.reputation_score || 0).toFixed(1)}</Text>
                         <Text style={styles.mapReputationBadge}>{reputationBadge(selectedMapProfile)}</Text>
                       </View>
                       {selectedMapPin.type === 'request' ? (
                         selectedMapItem.status === 'open' && selectedMapItem.requester_id !== session?.user?.id ? (
-                          <TouchableOpacity style={[styles.mapPreviewAction, (selectedMapDistance === null || selectedMapDistance > 10 || busy) && styles.mapPreviewActionDisabled]} disabled={selectedMapDistance === null || selectedMapDistance > 10 || busy} onPress={() => acceptFavorRequest(selectedMapItem.id)}><Text style={styles.mapPreviewActionText}>{selectedMapDistance === null ? 'Enable location to accept' : selectedMapDistance > 10 ? 'Outside 10 km' : 'Accept request'}</Text></TouchableOpacity>
+                          <TouchableOpacity style={[styles.mapPreviewAction, (selectedMapDistance === null || selectedMapDistance > 10 || busy) && styles.mapPreviewActionDisabled]} disabled={selectedMapDistance === null || selectedMapDistance > 10 || busy} onPress={() => acceptFavorRequest(selectedMapItem.id)}><Text style={styles.mapPreviewActionText}>{selectedMapDistance === null ? 'Location required' : selectedMapDistance > 10 ? 'Within 10 km only' : 'Accept'}</Text></TouchableOpacity>
                         ) : selectedMapItem.status === 'accepted' && (selectedMapItem.requester_id === session?.user?.id || selectedMapItem.accepted_by === session?.user?.id) ? (
                           <TouchableOpacity style={styles.mapPreviewAction} onPress={() => openChat(selectedMapItem)}><Text style={styles.mapPreviewActionText}>Open chat</Text></TouchableOpacity>
                         ) : null
-                      ) : <TouchableOpacity style={styles.mapPreviewAction} onPress={() => { setViewMode('feed'); setFeedTab('posts'); }}><Text style={styles.mapPreviewActionText}>View posts</Text></TouchableOpacity>}
+                      ) : null}
+                      {((selectedMapPin.type === 'request' ? selectedMapItem.requester_id : selectedMapItem.user_id) !== session?.user?.id) ? (
+                        <View style={styles.mapSafetyActions}>
+                          <TouchableOpacity onPress={() => showReportOptions(selectedMapPin.type === 'request' ? selectedMapItem.requester_id : selectedMapItem.user_id, selectedMapPin.type === 'request' ? { requestId: selectedMapItem.id } : { postId: selectedMapItem.id })}>
+                            <Text style={styles.mapReputationBadge}>Report</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity onPress={() => blockUser(selectedMapPin.type === 'request' ? selectedMapItem.requester_id : selectedMapItem.user_id)}>
+                            <Text style={styles.mapSafetyText}>Block</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : null}
                     </View>
-                  ) : <Text style={styles.mapHint}>{posts.length + favorRequests.length ? 'Tap a pin to preview details' : 'No active posts or requests yet'}</Text>}
+                  ) : (posts.length + favorRequests.length === 0 ? <Text style={styles.mapHint}>No active pins</Text> : null)}
                 </View>
               )}
             </View>
@@ -959,6 +982,8 @@ const styles = StyleSheet.create({
   mapReputationRow:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6,marginTop:10},
   mapReputationChip:{color:'#CBD5DF',fontSize:9,fontWeight:'700',paddingHorizontal:8,paddingVertical:5,borderRadius:999,backgroundColor:'rgba(255,255,255,0.08)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
   mapReputationBadge:{color:'#34D399',fontSize:9,fontWeight:'800'},
+  mapSafetyActions:{flexDirection:'row',gap:18,marginTop:10},
+  mapSafetyText:{color:'#A7B1BC',fontSize:10,fontWeight:'700'},
   mapPreviewAction:{minHeight:42,marginTop:12,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(52,211,153,0.16)',borderWidth:1,borderColor:'rgba(52,211,153,0.45)'},
   mapPreviewActionDisabled:{opacity:0.45},
   mapPreviewActionText:{color:'#B9F5DC',fontSize:12,fontWeight:'900'},
