@@ -26,7 +26,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 const MAP_HTML = [
   '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">',
   '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">',
-  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0B0E14}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:rgba(255,255,255,0.08);color:#F4F0E8}.leaflet-popup-content{font:14px Arial}.pin-title{font-weight:700;margin-bottom:4px}.pin-meta{color:#D6BD8A;font-size:12px}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div>',
+  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0B0E14}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:rgba(255,255,255,0.08);color:#F4F0E8}.leaflet-popup-content{font:14px Arial}.pin-title{font-weight:700;margin-bottom:4px}.pin-meta{color:#34D399;font-size:12px}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div>',
   '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>',
   'const data=__MAP_DATA__;const map=L.map("map",{zoomControl:true}).setView([22.5,79],5);',
   'L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);',
@@ -36,7 +36,7 @@ const MAP_HTML = [
   'const category=String(p.category||"general").replace(/[&<>"]/g,"");',
   'marker.bindPopup("<div class=\\"pin-title\\">"+title+"</div><div class=\\"pin-meta\\">"+category+" · Tap for details</div>");',
   'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:"post",id:p.id}));});bounds.push([p.latitude,p.longitude]);});',
-  'if(data.coords){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#0B0E14",weight:2,fillColor:"#D6BD8A",fillOpacity:1}).addTo(map).bindPopup("Your location");bounds.push([data.coords.latitude,data.coords.longitude]);}',
+  'if(data.coords){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map).bindPopup("Your location");bounds.push([data.coords.latitude,data.coords.longitude]);}',
   'if(bounds.length){map.fitBounds(bounds,{padding:[28,28],maxZoom:14});}setTimeout(function(){map.invalidateSize();},250);',
   '</script></body></html>'
 ].join('');
@@ -557,7 +557,7 @@ export default function App() {
                   <Text style={styles.locationPillText}>◎ {coords ? 'Within 10 km' : 'Enable location'}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => { setFeedTab('requests'); loadMilestone4(); }}>
-                  <Text style={styles.headerIconText}>♧</Text>
+                  <Text style={styles.headerIconText}>🔔</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
                   <Text style={styles.headerIconText}>⌕</Text>
@@ -576,7 +576,7 @@ export default function App() {
                   </View>
                   {feedTab === 'posts' ? (
                     <>
-                      {feedLoading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 18 }} /> : null}
+                      {feedLoading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
                       {posts.filter(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(post => (
                         <View key={post.id} style={styles.postCard}>
                           <View style={styles.authorRow}>
@@ -600,7 +600,7 @@ export default function App() {
                     </>
                   ) : (
                     <>
-                      {milestone4Loading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 18 }} /> : null}
+                      {milestone4Loading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
                       {favorRequests.filter(item => !searchText || (item.title + ' ' + (item.description || '') + ' ' + (item.requesterProfile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(item => {
                         const isMine = item.requester_id === session?.user?.id;
                         const isAcceptedByMe = item.accepted_by === session?.user?.id;
@@ -629,7 +629,7 @@ export default function App() {
                                 {[{key:'bodyLanguage',label:'Body Language'},{key:'style',label:'Style'},{key:'reputation',label:'Reputation'}].map(category => (
                                   <View key={category.key} style={{ marginTop: 7 }}>
                                     <Text style={styles.label}>{category.label}</Text>
-                                    <View style={{ flexDirection:'row' }}>{[1,2,3,4,5].map(star => <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({...current,[category.key]:star}))} style={{padding:6}}><Text style={{color:star<=ratingDraft[category.key]?'#D6BD8A':'#858A95',fontSize:24}}>★</Text></TouchableOpacity>)}</View>
+                                    <View style={{ flexDirection:'row' }}>{[1,2,3,4,5].map(star => <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({...current,[category.key]:star}))} style={{padding:6}}><Text style={{color:star<=ratingDraft[category.key]?'#34D399':'#858A95',fontSize:24}}>★</Text></TouchableOpacity>)}</View>
                                   </View>
                                 ))}
                                 <TouchableOpacity style={styles.acceptGlass} onPress={() => submitFavorRating(item)} disabled={busy}><Text style={styles.acceptText}>Submit rating</Text></TouchableOpacity>
