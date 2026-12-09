@@ -26,18 +26,16 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 const MAP_HTML = [
   '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">',
   '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">',
-  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0B0E14}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:rgba(255,255,255,0.08);color:#F4F0E8}.leaflet-popup-content{font:14px Arial}.pin-title{font-weight:700;margin-bottom:4px}.pin-meta{color:#34D399;font-size:12px}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div>',
+  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0B0E14}.leaflet-control-attribution{font-size:9px}.pin-wrap{background:transparent;border:0}.pin{width:30px;height:30px;border-radius:11px;border:2px solid #0B0E14;display:flex;align-items:center;justify-content:center;font:800 12px Arial;color:#06251A;box-shadow:0 2px 9px rgba(0,0,0,.35)}.pin-post{background:#34D399}.pin-request{background:#8BE9C2}.leaflet-tooltip{background:#151C25;color:#F5F7FA;border:1px solid rgba(52,211,153,.35);box-shadow:none}</style></head><body><div id="map"></div>',
   '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>',
-  'const data=__MAP_DATA__;const map=L.map("map",{zoomControl:true}).setView([22.5,79],5);',
+  'const data=__MAP_DATA__;const map=L.map("map",{zoomControl:true,preferCanvas:true}).setView([22.5,79],5);',
   'L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);',
-  'const bounds=[];data.posts.forEach(function(p){if(typeof p.latitude!=="number"||typeof p.longitude!=="number")return;',
-  'const marker=L.marker([p.latitude,p.longitude]).addTo(map);',
-  'const title=String(p.title||"Community post").replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]});',
-  'const category=String(p.category||"general").replace(/[&<>"]/g,"");',
-  'marker.bindPopup("<div class=\\"pin-title\\">"+title+"</div><div class=\\"pin-meta\\">"+category+" · Tap for details</div>");',
-  'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:"post",id:p.id}));});bounds.push([p.latitude,p.longitude]);});',
-  'if(data.coords){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map).bindPopup("Your location");bounds.push([data.coords.latitude,data.coords.longitude]);}',
-  'if(bounds.length){map.fitBounds(bounds,{padding:[28,28],maxZoom:14});}setTimeout(function(){map.invalidateSize();},250);',
+  'const bounds=[];(data.items||[]).forEach(function(item){if(!Number.isFinite(item.lat)||!Number.isFinite(item.lng))return;',
+  'const isRequest=item.type==="request";const icon=L.divIcon({className:"pin-wrap",html:"<div class=\\"pin "+(isRequest?"pin-request":"pin-post")+"\\">"+(isRequest?"R":"P")+"</div>",iconSize:[30,30],iconAnchor:[15,15]});',
+  'const marker=L.marker([item.lat,item.lng],{icon:icon}).addTo(map);marker.bindTooltip(isRequest?"Request":"Community post",{direction:"top",offset:[0,-12]});',
+  'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:item.type,id:item.id}));});bounds.push([item.lat,item.lng]);});',
+  'if(data.coords&&Number.isFinite(data.coords.latitude)&&Number.isFinite(data.coords.longitude)){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map).bindTooltip("You are here");bounds.push([data.coords.latitude,data.coords.longitude]);}',
+  'if(bounds.length){map.fitBounds(bounds,{padding:[32,32],maxZoom:14});}setTimeout(function(){map.invalidateSize();},250);',
   '</script></body></html>'
 ].join('');
 
@@ -57,6 +55,7 @@ export default function App() {
   const [postMedia, setPostMedia] = useState(null);
   const [feedLoading, setFeedLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
+  const [selectedMapPin, setSelectedMapPin] = useState(null);
   const [feedTab, setFeedTab] = useState('posts');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -564,30 +563,34 @@ export default function App() {
   function handleMapMessage(event) {
     try {
       const message = JSON.parse(event.nativeEvent.data);
-      if (message.type !== 'post') return;
-      const post = posts.find(item => String(item.id) === String(message.id));
-      if (!post) return;
-      Alert.alert(
-        post.title || 'Community post',
-        (post.description ? post.description + '\n\n' : '') +
-        'Category: ' + (post.category || 'general') +
-        (typeof post.distance === 'number' ? '\nDistance: ' + post.distance.toFixed(1) + ' km' : '') +
-        '\nPosted: ' + new Date(post.created_at).toLocaleString()
-      );
+      if (!['post', 'request'].includes(message.type)) return;
+      const source = message.type === 'post' ? posts : favorRequests;
+      const item = source.find(entry => String(entry.id) === String(message.id));
+      if (item) setSelectedMapPin({ type: message.type, id: item.id });
     } catch (error) {
       console.warn('Map message error:', error.message);
     }
   }
 
   const mapHtml = useMemo(() => {
-    const data = {
-      posts: posts.filter(post => Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)))
-        .map(post => ({ id: post.id, title: post.title, category: post.category, latitude: Number(post.latitude), longitude: Number(post.longitude) })),
-      coords,
-    };
-    const safeJson = JSON.stringify(data).replace(/</g, '\\u003c');
+    const postPins = posts.filter(post => Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)))
+      .map(post => ({ type: 'post', id: post.id, lat: Number(post.latitude), lng: Number(post.longitude) }));
+    const requestPins = favorRequests.filter(item => Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)))
+      .map(item => ({ type: 'request', id: item.id, lat: Number(item.latitude), lng: Number(item.longitude) }));
+    const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords }).replace(/</g, '\\u003c');
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
-  }, [posts, coords]);
+  }, [posts, favorRequests, coords]);
+
+  const selectedMapItem = useMemo(() => {
+    if (!selectedMapPin) return null;
+    const source = selectedMapPin.type === 'post' ? posts : favorRequests;
+    return source.find(item => String(item.id) === String(selectedMapPin.id)) || null;
+  }, [selectedMapPin, posts, favorRequests]);
+  const selectedMapProfile = selectedMapPin?.type === 'request'
+    ? selectedMapItem?.requesterProfile : selectedMapItem?.profile;
+  const selectedMapDistance = selectedMapItem && coords
+    ? distanceKm(coords, { latitude: Number(selectedMapItem.latitude), longitude: Number(selectedMapItem.longitude) })
+    : null;
 
   async function signOut() {
     setBusy(true);
@@ -739,6 +742,32 @@ export default function App() {
                   <View style={styles.mapFrame}>
                     <WebView originWhitelist={['*']} source={{ html: mapHtml }} javaScriptEnabled domStorageEnabled onMessage={handleMapMessage} style={styles.map} />
                   </View>
+                  {selectedMapItem ? (
+                    <View style={styles.mapPreviewCard}>
+                      <View style={styles.mapPreviewTop}>
+                        <View style={{flex:1}}>
+                          <Text style={styles.mapPreviewName}>{selectedMapProfile?.display_name || 'Community member'}</Text>
+                          <Text style={styles.mapPreviewMeta}>{selectedMapPin.type === 'request' ? (selectedMapItem.status === 'open' ? 'Open request' : 'In progress') : 'Community post'}{selectedMapDistance !== null ? ' · ' + (selectedMapDistance <= 10 ? 'Within 10 km' : selectedMapDistance.toFixed(1) + ' km away') : ' · Enable location for distance'}</Text>
+                        </View>
+                        <TouchableOpacity onPress={() => setSelectedMapPin(null)} style={styles.mapPreviewClose}><Text style={styles.mapPreviewCloseText}>×</Text></TouchableOpacity>
+                      </View>
+                      <Text style={styles.mapPreviewTitle}>{selectedMapItem.title || (selectedMapPin.type === 'request' ? 'Local request' : 'Community post')}</Text>
+                      {selectedMapItem.description ? <Text style={styles.mapPreviewDescription} numberOfLines={2}>{selectedMapItem.description}</Text> : null}
+                      <View style={styles.mapReputationRow}>
+                        <Text style={styles.mapReputationChip}>Body {Number(selectedMapProfile?.body_language_score || 0).toFixed(1)}</Text>
+                        <Text style={styles.mapReputationChip}>Style {Number(selectedMapProfile?.style_score || 0).toFixed(1)}</Text>
+                        <Text style={styles.mapReputationChip}>Rep {Number(selectedMapProfile?.reputation_score || 0).toFixed(1)}</Text>
+                        <Text style={styles.mapReputationBadge}>{reputationBadge(selectedMapProfile)}</Text>
+                      </View>
+                      {selectedMapPin.type === 'request' ? (
+                        selectedMapItem.status === 'open' && selectedMapItem.requester_id !== session?.user?.id ? (
+                          <TouchableOpacity style={[styles.mapPreviewAction, (selectedMapDistance === null || selectedMapDistance > 10 || busy) && styles.mapPreviewActionDisabled]} disabled={selectedMapDistance === null || selectedMapDistance > 10 || busy} onPress={() => acceptFavorRequest(selectedMapItem.id)}><Text style={styles.mapPreviewActionText}>{selectedMapDistance === null ? 'Enable location to accept' : selectedMapDistance > 10 ? 'Outside 10 km' : 'Accept request'}</Text></TouchableOpacity>
+                        ) : selectedMapItem.status === 'accepted' && (selectedMapItem.requester_id === session?.user?.id || selectedMapItem.accepted_by === session?.user?.id) ? (
+                          <TouchableOpacity style={styles.mapPreviewAction} onPress={() => openChat(selectedMapItem)}><Text style={styles.mapPreviewActionText}>Open chat</Text></TouchableOpacity>
+                        ) : null
+                      ) : <TouchableOpacity style={styles.mapPreviewAction} onPress={() => { setViewMode('feed'); setFeedTab('posts'); }}><Text style={styles.mapPreviewActionText}>View posts</Text></TouchableOpacity>}
+                    </View>
+                  ) : <Text style={styles.mapHint}>{posts.length + favorRequests.length ? 'Tap a pin to preview details' : 'No active posts or requests yet'}</Text>}
                 </View>
               )}
             </View>
@@ -758,7 +787,7 @@ export default function App() {
               <Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text>
               <Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Home/Feed</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('map')}>
+            <TouchableOpacity style={styles.navButton} onPress={() => { setSelectedMapPin(null); setViewMode('map'); loadFeed(); loadMilestone4(); }}>
               <Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text>
               <Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Map</Text>
             </TouchableOpacity>
@@ -916,8 +945,23 @@ const styles = StyleSheet.create({
   glassButton:{minHeight:46,borderRadius:14,borderWidth:1,borderColor:'rgba(255,255,255,0.20)',backgroundColor:'rgba(255,255,255,0.09)',alignItems:'center',justifyContent:'center',marginTop:7,marginBottom:8},
   secondaryText:{color:'#E7EEF2',fontWeight:'700'},
   mapCard:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:10},
-  mapFrame:{height:460,borderRadius:14,overflow:'hidden',backgroundColor:'#0B0E14'},
+  mapFrame:{height:420,borderRadius:14,overflow:'hidden',backgroundColor:'#0B0E14'},
   map:{flex:1,backgroundColor:'#0B0E14'},
+  mapPreviewCard:{marginTop:10,padding:13,borderRadius:16,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)'},
+  mapPreviewTop:{flexDirection:'row',alignItems:'center',gap:10},
+  mapPreviewName:{color:'#F5F7FA',fontSize:14,fontWeight:'800'},
+  mapPreviewMeta:{color:'#34D399',fontSize:10,fontWeight:'700',marginTop:3},
+  mapPreviewClose:{width:30,height:30,borderRadius:10,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(255,255,255,0.08)'},
+  mapPreviewCloseText:{color:'#D8E2E8',fontSize:21,lineHeight:24},
+  mapPreviewTitle:{color:'#F5F7FA',fontSize:15,fontWeight:'800',marginTop:10},
+  mapPreviewDescription:{color:'#C1CAD4',fontSize:12,lineHeight:17,marginTop:4},
+  mapReputationRow:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6,marginTop:10},
+  mapReputationChip:{color:'#CBD5DF',fontSize:9,fontWeight:'700',paddingHorizontal:8,paddingVertical:5,borderRadius:999,backgroundColor:'rgba(255,255,255,0.08)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
+  mapReputationBadge:{color:'#34D399',fontSize:9,fontWeight:'800'},
+  mapPreviewAction:{minHeight:42,marginTop:12,borderRadius:12,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(52,211,153,0.16)',borderWidth:1,borderColor:'rgba(52,211,153,0.45)'},
+  mapPreviewActionDisabled:{opacity:0.45},
+  mapPreviewActionText:{color:'#B9F5DC',fontSize:12,fontWeight:'900'},
+  mapHint:{color:'#8995A2',fontSize:11,textAlign:'center',paddingVertical:12},
   floatingPlus:{position:'absolute',right:22,bottom:88,width:58,height:58,borderRadius:29,backgroundColor:'rgba(52,211,153,0.18)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)',alignItems:'center',justifyContent:'center',elevation:6},
   floatingPlusText:{color:'#B9F5DC',fontSize:34,fontWeight:'400',lineHeight:39},
   bottomNav:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',marginHorizontal:14,marginBottom:Platform.OS==='android'?8:12,paddingTop:8,paddingBottom:Platform.OS==='android'?10:14,paddingHorizontal:10,backgroundColor:'rgba(13,17,24,0.94)',borderWidth:1,borderColor:'rgba(255,255,255,0.16)',borderRadius:26,elevation:8},
