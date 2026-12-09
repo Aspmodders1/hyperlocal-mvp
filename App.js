@@ -68,6 +68,7 @@ export default function App() {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatDraft, setChatDraft] = useState('');
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
+  const [profileRating, setProfileRating] = useState(null);
   const [ratingDraft, setRatingDraft] = useState(5);
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
 
@@ -105,6 +106,8 @@ export default function App() {
       id: user.id, email: user.email || null,
     }, { onConflict: 'id' });
     if (error) console.warn('Profile setup:', error.message);
+    const { data: ratingData } = await supabase.rpc('get_user_rating', { target_user_id: user.id });
+    setProfileRating(ratingData?.[0] || { average_rating: 0, rating_count: 0 });
   }
 
   async function submitPasswordAuth() {
@@ -397,6 +400,8 @@ export default function App() {
       });
       if (error) throw error;
       setRatedRequestIds(current => [...current, request.id]);
+      const { data: updatedPartnerRating } = await supabase.rpc('get_user_rating', { target_user_id: ratedUserId });
+      setChatPartnerRating(updatedPartnerRating?.[0] || chatPartnerRating);
       Alert.alert('Rating saved', 'Aapki ' + ratingDraft + '-star rating profile par count hogi.');
     } catch (error) {
       Alert.alert('Rating save nahi hui', error?.message || 'Please try again.');
@@ -527,6 +532,10 @@ export default function App() {
               <Text style={styles.eyebrow}>MILESTONE 2 + 3</Text>
               <Text style={styles.heading}>Nearby community</Text>
               <Text style={styles.subheading}>Signed in as {session?.user?.email || 'your account'}.</Text>
+              <Text style={styles.infoText}>
+                Your profile rating: {Number(profileRating?.average_rating || 0).toFixed(2)} ★
+                ({profileRating?.rating_count || 0} ratings)
+              </Text>
 
               <View style={styles.infoCard}>
                 <Text style={styles.infoTitle}>Your location</Text>
