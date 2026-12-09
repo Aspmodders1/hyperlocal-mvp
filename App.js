@@ -59,6 +59,7 @@ export default function App() {
   const [feedTab, setFeedTab] = useState('posts');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
+  const [requestCategoryFilter, setRequestCategoryFilter] = useState('all');
   const [createVisible, setCreateVisible] = useState(false);
   const [createMode, setCreateMode] = useState('post');
   const [profileVisible, setProfileVisible] = useState(false);
@@ -619,6 +620,20 @@ export default function App() {
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
   }, [posts, favorRequests, coords]);
 
+  const requestCategoryOptions = useMemo(() => {
+    const categories = [...new Set(favorRequests.map(item => String(item.category || 'general').trim()).filter(Boolean))];
+    return ['all', ...categories.sort((a, b) => a.localeCompare(b))];
+  }, [favorRequests]);
+  const filteredRequests = useMemo(() => {
+    const query = searchText.trim().toLowerCase();
+    return favorRequests.filter(item => {
+      const category = String(item.category || 'general').trim().toLowerCase();
+      const matchesCategory = requestCategoryFilter === 'all' || category === requestCategoryFilter.toLowerCase();
+      const searchable = [item.title, item.description, item.category, item.requesterProfile?.display_name].filter(Boolean).join(' ').toLowerCase();
+      return matchesCategory && (!query || searchable.includes(query));
+    });
+  }, [favorRequests, requestCategoryFilter, searchText]);
+
   const selectedMapItem = useMemo(() => {
     if (!selectedMapPin) return null;
     const source = selectedMapPin.type === 'post' ? posts : favorRequests;
@@ -693,7 +708,7 @@ export default function App() {
                   <Text style={styles.headerIconText}>⌕</Text>
                 </TouchableOpacity>
               </View>
-              {searchOpen ? <TextInput value={searchText} onChangeText={setSearchText} placeholder="Search community..." placeholderTextColor="#858A95" style={styles.searchInput} autoFocus /> : null}
+              {searchOpen ? <TextInput value={searchText} onChangeText={setSearchText} placeholder={feedTab === "requests" ? "Search requests..." : "Search community..."} placeholderTextColor="#858A95" style={[styles.searchInput, feedTab === "requests" && styles.requestSearchInput]} autoFocus /> : null}
               {viewMode === 'feed' ? (
                 <>
                   <View style={styles.feedTabs}>
@@ -731,8 +746,21 @@ export default function App() {
                     </>
                   ) : (
                     <>
+                      <View style={styles.requestFilterHeader}>
+                        <Text style={styles.requestFilterCaption}>FILTER REQUESTS</Text>
+                        <Text style={styles.requestFilterCount}>{filteredRequests.length} shown</Text>
+                      </View>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.requestFilterScroll}>
+                        {requestCategoryOptions.map(category => {
+                          const active = requestCategoryFilter === category;
+                          const label = category === 'all' ? 'All' : category.replace(/[-_]/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
+                          return <TouchableOpacity key={category} onPress={() => setRequestCategoryFilter(category)} style={[styles.requestFilterPill, active && styles.requestFilterPillActive]}>
+                            <Text style={[styles.requestFilterText, active && styles.requestFilterTextActive]}>{label}</Text>
+                          </TouchableOpacity>;
+                        })}
+                      </ScrollView>
                       {milestone4Loading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
-                      {favorRequests.filter(item => !searchText || (item.title + ' ' + (item.description || '') + ' ' + (item.requesterProfile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(item => {
+                      {filteredRequests.map(item => {
                         const isMine = item.requester_id === session?.user?.id;
                         const isAcceptedByMe = item.accepted_by === session?.user?.id;
                         const km = coords ? distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) : null;
@@ -768,6 +796,7 @@ export default function App() {
                           </View>
                         );
                       })}
+                      {!milestone4Loading && filteredRequests.length === 0 ? <Text style={styles.requestEmpty}>No matching requests.</Text> : null}
                       {pendingRatings.length ? <View style={styles.reputationPanel}><Text style={styles.modalTitle}>Ratings due</Text>{pendingRatings.map(task => {
                         const ratedUserId = task.requester_id === session?.user?.id ? task.accepted_by : task.requester_id;
                         const requestForRating = task;
@@ -989,6 +1018,16 @@ const styles = StyleSheet.create({
   headerIcon:{width:36,height:40,alignItems:'center',justifyContent:'center'},
   headerIconText:{color:'#D8E2E8',fontSize:23},
   searchInput:{backgroundColor:'rgba(255,255,255,0.09)',borderColor:'rgba(255,255,255,0.20)',borderWidth:1,borderRadius:14,color:'#F5F7FA',paddingHorizontal:14,height:46,marginBottom:12},
+  requestSearchInput:{backgroundColor:'rgba(255,255,255,0.06)',borderColor:'rgba(255,255,255,0.14)',marginBottom:10},
+  requestFilterHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8},
+  requestFilterCaption:{color:'#8995A2',fontSize:9,fontWeight:'800',letterSpacing:1.1},
+  requestFilterCount:{color:'#8995A2',fontSize:10,fontWeight:'600'},
+  requestFilterScroll:{gap:7,paddingBottom:12},
+  requestFilterPill:{minHeight:34,paddingHorizontal:14,borderRadius:999,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.13)'},
+  requestFilterPillActive:{backgroundColor:'rgba(52,211,153,0.14)',borderColor:'rgba(52,211,153,0.45)'},
+  requestFilterText:{color:'#A7B1BC',fontSize:11,fontWeight:'700'},
+  requestFilterTextActive:{color:'#B9F5DC'},
+  requestEmpty:{color:'#8995A2',fontSize:12,textAlign:'center',paddingVertical:24},
   feedTabs:{height:48,flexDirection:'row',backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:16,padding:4,marginBottom:16},
   feedTab:{flex:1,alignItems:'center',justifyContent:'center',borderRadius:12},
   feedTabActive:{backgroundColor:'rgba(52,211,153,0.13)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)'},
