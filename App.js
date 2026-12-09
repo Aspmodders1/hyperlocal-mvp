@@ -239,9 +239,37 @@ export default function App() {
   }
 
   async function markNotificationRead(notificationId) {
+    const readAt = new Date().toISOString();
     const { error } = await supabase.from('in_app_notifications')
-      .update({ read_at: new Date().toISOString() }).eq('id', notificationId);
-    if (!error) setNotifications(current => current.map(item => item.id === notificationId ? { ...item, read_at: new Date().toISOString() } : item));
+      .update({ read_at: readAt }).eq('id', notificationId);
+    if (!error) setNotifications(current => current.map(item => item.id === notificationId ? { ...item, read_at: readAt } : item));
+  }
+
+  async function openNotification(item) {
+    await markNotificationRead(item.id);
+    setNotificationsVisible(false);
+    if (item.kind === 'new_rating') {
+      await ensureProfile(session.user);
+      await loadProfileSummary(session.user.id);
+      setProfileVisible(true);
+      return;
+    }
+    if (!item.request_id) {
+      await loadNotifications();
+      return;
+    }
+    const { data, error } = await supabase.from('favor_requests')
+      .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,requester_completed_at,helper_completed_at,completed_at')
+      .eq('id', item.request_id).maybeSingle();
+    if (error || !data) {
+      Alert.alert('Task unavailable', 'Yeh task ab available nahi hai.');
+      return;
+    }
+    if (data.requester_id !== session.user.id && data.accepted_by !== session.user.id) {
+      Alert.alert('Task unavailable', 'Yeh task aapke account se linked nahi hai.');
+      return;
+    }
+    await openChat(data);
   }
 
   async function reportUser(targetUserId, target = {}, reason = 'Inappropriate content or behaviour') {
@@ -560,12 +588,23 @@ export default function App() {
 
   useEffect(() => {
     if (!chatRequest?.id) return undefined;
-    loadChatMessages(chatRequest.id).catch(() => {});
-    const channel = supabase.channel('favor-chat-' + chatRequest.id)
+    const requestId = chatRequest.id;
+    loadChatMessages(requestId).catch(() => {});
+    const refreshTaskStatus = async () => {
+      const { data } = await supabase.from('favor_requests')
+        .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,requester_completed_at,helper_completed_at,completed_at')
+        .eq('id', requestId).maybeSingle();
+      if (data) setChatRequest(current => current?.id === requestId ? { ...current, ...data } : current);
+    };
+    const channel = supabase.channel('favor-chat-' + requestId)
       .on('postgres_changes', {
         event: '*', schema: 'public', table: 'messages',
-        filter: 'favor_request_id=eq.' + chatRequest.id,
-      }, () => loadChatMessages(chatRequest.id).catch(() => {}))
+        filter: 'favor_request_id=eq.' + requestId,
+      }, () => loadChatMessages(requestId).catch(() => {}))
+      .on('postgres_changes', {
+        event: 'UPDATE', schema: 'public', table: 'favor_requests',
+        filter: 'id=eq.' + requestId,
+      }, refreshTaskStatus)
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [chatRequest?.id]);
@@ -925,18 +964,31 @@ export default function App() {
         <Modal visible={!!chatRequest} transparent animationType="slide" onRequestClose={() => setChatRequest(null)}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
             <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>KARMIC CHAT</Text><Text style={styles.modalTitle}>{chatRequest?.title || 'Task coordination'}</Text></View><TouchableOpacity onPress={() => setChatRequest(null)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
+            <View style={styles.chatStatusStrip}>
+              <View style={styles.chatStatusDot} />
+              <Text style={styles.chatStatusText}>
+                {chatRequest?.status === 'completed'
+                  ? 'Completed'
+                  : chatRequest?.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && chatRequest.helper_completed_at))
+                    ? 'Your confirmation saved · Waiting for the other side'
+                    : 'Accepted · Waiting for both-side completion'}
+              </Text>
+            </View>
             <ScrollView style={{ maxHeight:340 }} keyboardShouldPersistTaps="handled">
               {chatMessages.map(message => <View key={message.id} style={[styles.chatBubble, message.sender_id === session?.user?.id && styles.chatBubbleMine]}><Text style={styles.infoText}>{message.body}</Text><Text style={styles.postDate}>{new Date(message.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text></View>)}
               {!chatMessages.length ? <Text style={styles.postDate}>No messages yet. Start coordinating.</Text> : null}
             </ScrollView>
-            <View style={{ flexDirection:'row', alignItems:'center', gap:8 }}><TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Write a message..." placeholderTextColor="#77808f" style={[styles.input,{flex:1,marginBottom:0}]} /><TouchableOpacity style={styles.acceptGlass} onPress={sendChatMessage} disabled={busy}><Text style={styles.acceptText}>Send</Text></TouchableOpacity></View>
+            {chatRequest?.status !== 'completed' ? <View style={styles.chatComposer}>
+              <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Write a message..." placeholderTextColor="#77808f" style={[styles.chatInput,{flex:1}]} />
+              <TouchableOpacity style={styles.acceptGlass} onPress={sendChatMessage} disabled={busy || !chatDraft.trim()}><Text style={styles.acceptText}>Send</Text></TouchableOpacity>
+            </View> : null}
             {chatRequest?.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : chatRequest?.status === 'accepted' ? <Text style={styles.badgeText}>Waiting for the other side to confirm</Text> : null}
           </View></View>
         </Modal>
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
             <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>UPDATES</Text><Text style={styles.modalTitle}>Notifications</Text></View><TouchableOpacity onPress={() => setNotificationsVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
-            <ScrollView style={{ maxHeight:420 }}>{notifications.map(item => <TouchableOpacity key={item.id} style={styles.notificationRow} onPress={() => markNotificationRead(item.id)}><View style={{flex:1}}><Text style={styles.postTitle}>{item.title}</Text><Text style={styles.infoText}>{item.body}</Text><Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()}</Text></View>{!item.read_at ? <View style={styles.unreadDot} /> : null}</TouchableOpacity>)}{!notifications.length ? <Text style={styles.postDate}>No notifications yet.</Text> : null}</ScrollView>
+            <ScrollView style={{ maxHeight:420 }}>{notifications.map(item => <TouchableOpacity key={item.id} style={[styles.notificationRow, !item.read_at && styles.notificationUnread]} onPress={() => openNotification(item)}><View style={{flex:1}}><Text style={styles.postTitle}>{item.title}</Text><Text style={styles.infoText}>{item.body}</Text><Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()} · Tap to open</Text></View>{!item.read_at ? <View style={styles.unreadDot} /> : null}</TouchableOpacity>)}{!notifications.length ? <Text style={styles.postDate}>No notifications yet.</Text> : null}</ScrollView>
           </View></View>
         </Modal>
         <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() => setProfileVisible(false)}>
@@ -1129,8 +1181,14 @@ const styles = StyleSheet.create({
   reputationHeadline:{color:'#34D399',fontSize:20,fontWeight:'900'},
   profileBadge:{color:'#34D399',fontSize:11,letterSpacing:1.4,fontWeight:'900',marginTop:7},
   reputationLine:{color:'#C1CAD4',fontSize:12,lineHeight:18,marginTop:7},
-  chatBubble:{alignSelf:'flex-start',maxWidth:'88%',padding:11,marginBottom:8,borderRadius:14,backgroundColor:'rgba(255,255,255,0.07)',borderWidth:1,borderColor:'rgba(255,255,255,0.10)'},
-  chatBubbleMine:{alignSelf:'flex-end',backgroundColor:'rgba(52,211,153,0.12)',borderColor:'rgba(52,211,153,0.22)'},
-  notificationRow:{flexDirection:'row',alignItems:'center',paddingVertical:12,borderBottomWidth:1,borderBottomColor:'rgba(255,255,255,0.08)'},
+  chatStatusStrip:{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:9,marginBottom:12,borderRadius:12,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
+  chatStatusDot:{width:7,height:7,borderRadius:4,backgroundColor:'#34D399'},
+  chatStatusText:{flex:1,color:'#C1CAD4',fontSize:11,fontWeight:'700'},
+  chatBubble:{alignSelf:'flex-start',maxWidth:'88%',padding:11,marginBottom:8,borderRadius:14,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
+  chatBubbleMine:{alignSelf:'flex-end',backgroundColor:'rgba(52,211,153,0.10)',borderColor:'rgba(52,211,153,0.24)'},
+  chatComposer:{flexDirection:'row',alignItems:'center',gap:8,marginTop:8},
+  chatInput:{minHeight:46,borderRadius:14,borderWidth:1,borderColor:'rgba(255,255,255,0.14)',backgroundColor:'rgba(255,255,255,0.06)',color:'#F5F7FA',paddingHorizontal:13,fontSize:14},
+  notificationRow:{flexDirection:'row',alignItems:'center',paddingVertical:12,paddingHorizontal:10,borderBottomWidth:1,borderBottomColor:'rgba(255,255,255,0.08)',borderRadius:12},
+  notificationUnread:{backgroundColor:'rgba(52,211,153,0.06)'},
   unreadDot:{width:8,height:8,borderRadius:4,backgroundColor:'#34D399',marginLeft:12},
 });
