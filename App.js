@@ -13,15 +13,22 @@ import { createClient, processLock } from '@supabase/supabase-js';
 const SUPABASE_URL = 'https://lcaeyihygysnmepghdud.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_o6wDyZ1dCloX6G3VLBULLw_PT5_1iWd';
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: {
-    storage: AsyncStorage,
-    autoRefreshToken: true,
-    persistSession: true,
-    detectSessionInUrl: false,
-    lock: processLock,
-  },
-});
+let supabase = null;
+let supabaseInitError = null;
+try {
+  supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: {
+      storage: AsyncStorage,
+      autoRefreshToken: true,
+      persistSession: true,
+      detectSessionInUrl: false,
+      lock: processLock,
+    },
+  });
+} catch (error) {
+  supabaseInitError = error;
+  console.warn('[Karmic Supabase client init]', error?.stack || error?.message || error);
+}
 
 const MAP_HTML = [
   '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">',
@@ -91,6 +98,15 @@ class KarmicErrorBoundary extends React.Component {
 }
 
 export default function App() {
+  if (supabaseInitError) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#0B0E14', padding: 22, justifyContent: 'center' }}>
+        <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '900' }}>KARMIC • STARTUP FALLBACK</Text>
+        <Text style={{ color: '#F5F7FA', fontSize: 22, fontWeight: '900', marginTop: 12 }}>Supabase client start nahi hua</Text>
+        <Text selectable style={{ color: '#D8E2E8', fontSize: 13, lineHeight: 20, marginTop: 10 }}>{supabaseInitError?.message || String(supabaseInitError)}</Text>
+      </View>
+    );
+  }
   return <KarmicErrorBoundary><AppContent /></KarmicErrorBoundary>;
 }
 
