@@ -164,7 +164,7 @@ export default function App() {
     return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
   }
 
-  async function loadFeed() {
+  async function loadFeed(location = coords) {
     setFeedLoading(true);
     try {
       const { data, error } = await supabase.from('local_posts')
@@ -174,9 +174,9 @@ export default function App() {
         .limit(100);
       if (error) throw error;
       let visible = data || [];
-      if (coords) {
+      if (location) {
         visible = visible
-          .map(post => ({ ...post, distance: distanceKm(coords, { latitude: post.latitude, longitude: post.longitude }) }))
+          .map(post => ({ ...post, distance: distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) }))
           .filter(post => post.distance <= 10)
           .sort((a, b) => a.distance - b.distance);
       }
@@ -242,7 +242,7 @@ export default function App() {
       if (error) throw error;
       setCoords({ latitude, longitude });
       setLocationText('Location enabled and saved to your profile');
-      await loadFeed();
+      await loadFeed({ latitude, longitude });
     } catch (error) {
       Alert.alert('Could not get location', error.message || 'Please try again.');
     } finally {
