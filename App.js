@@ -1181,8 +1181,8 @@ function AppContent() {
             </TouchableOpacity>
           </View>
         ) : null}
-        <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() =>
-          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}> setCreateVisible(false)}>
+        <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() => setCreateVisible(false)}>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
               <View style={styles.modalHeadingRow}>
@@ -1225,10 +1225,9 @@ function AppContent() {
             </View>
           </View>
         </KeyboardAvoidingView>
-        </View>
         </Modal>
-        <Modal visible={!!chatRequest} transparent animationType="slide" onRequestClose={() =>
-          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}> setChatRequest(null)}>
+        <Modal visible={!!chatRequest} transparent animationType="slide" onRequestClose={() => setChatRequest(null)}>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
             <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>KARMIC CHAT</Text><Text style={styles.modalTitle}>{chatRequest?.title || 'Task coordination'}</Text></View><TouchableOpacity onPress={() => setChatRequest(null)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
             <View style={styles.chatStatusStrip}>
@@ -1254,7 +1253,6 @@ function AppContent() {
             {!!chatRequest && chatRequest.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : null}
           </View></View>
         </KeyboardAvoidingView>
-        </View>
         </Modal>
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
           <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
@@ -1275,8 +1273,8 @@ function AppContent() {
             </ScrollView>
           </View></View>
         </Modal>
-        <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() =>
-          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}> setProfileVisible(false)}>
+        <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() => setProfileVisible(false)}>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
               <View style={styles.modalHeadingRow}>
@@ -1370,7 +1368,6 @@ function AppContent() {
             </View>
           </View>
         </KeyboardAvoidingView>
-        </View>
         </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
