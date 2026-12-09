@@ -1,6 +1,10 @@
 name: Karmic Android Preview APK
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-preview-apk.yml"
   workflow_dispatch:
 
 permissions:
