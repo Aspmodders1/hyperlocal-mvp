@@ -116,6 +116,7 @@ export default function App() {
   return <KarmicErrorBoundary><AppContent /></KarmicErrorBoundary>;
 }
 
+// Guard selected task/chat state during the first render before any request is loaded.
 function AppContent() {
   const [session, setSession] = useState(null);
   const [startupError, setStartupError] = useState(null);
