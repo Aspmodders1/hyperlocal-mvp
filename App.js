@@ -88,10 +88,10 @@ export default function App() {
         setSession(data.session);
         setScreen('home');
         ensureProfile(data.session.user);
-        loadFeed();
-        loadMilestone4();
-        loadNotifications();
-        loadBlockedUsers();
+        loadFeed(undefined, data.session.user.id);
+        loadMilestone4(data.session.user.id);
+        loadNotifications(data.session.user.id);
+        loadBlockedUsers(data.session.user.id);
       }
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -99,7 +99,7 @@ export default function App() {
       setSession(nextSession);
       if (nextSession) {
         setScreen('home');
-        setTimeout(() => { ensureProfile(nextSession.user); loadFeed(); loadMilestone4(); loadNotifications(); loadBlockedUsers(); }, 0);
+        setTimeout(() => { ensureProfile(nextSession.user); loadFeed(undefined, nextSession.user.id); loadMilestone4(nextSession.user.id); loadNotifications(nextSession.user.id); loadBlockedUsers(nextSession.user.id); }, 0);
       } else {
         setScreen('login');
       }
@@ -177,7 +177,7 @@ export default function App() {
     return 'RATED MEMBER';
   }
 
-  async function loadFeed(location = coords) {
+  async function loadFeed(location = coords, userId = session?.user?.id) {
     setFeedLoading(true);
     try {
       const { data, error } = await supabase.from('local_posts')
@@ -186,8 +186,11 @@ export default function App() {
         .order('created_at', { ascending: false })
         .limit(100);
       if (error) throw error;
+      const blockResult = userId ? await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', userId) : { data: [] };
+      const hiddenIds = (blockResult.data || []).map(row => row.blocked_user_id);
+      setBlockedUserIds(hiddenIds);
       const profiles = await loadPublicReputations((data || []).map(post => post.user_id));
-      const visible = (data || []).filter(post => !blockedUserIds.includes(post.user_id)).map(post => ({
+      const visible = (data || []).filter(post => !hiddenIds.includes(post.user_id)).map(post => ({
         ...post,
         profile: profiles[post.user_id] || null,
         distance: location ? distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) : null,
@@ -200,14 +203,14 @@ export default function App() {
     }
   }
 
-  async function loadBlockedUsers() {
-    if (!session?.user?.id) return;
-    const { data, error } = await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', session.user.id);
+  async function loadBlockedUsers(userId = session?.user?.id) {
+    if (!userId) return;
+    const { data, error } = await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', userId);
     if (!error) setBlockedUserIds((data || []).map(row => row.blocked_user_id));
   }
 
-  async function loadNotifications() {
-    if (!session?.user?.id) return;
+  async function loadNotifications(userId = session?.user?.id) {
+    if (!userId) return;
     const { data, error } = await supabase.from('in_app_notifications')
       .select('id,kind,title,body,request_id,created_at,read_at')
       .order('created_at', { ascending: false }).limit(30);
@@ -319,28 +322,32 @@ export default function App() {
     }
   }
 
-  async function loadMilestone4() {
+  async function loadMilestone4(userId = session?.user?.id) {
     setMilestone4Loading(true);
     try {
+      const activeUserId = userId;
+      const blockResult = activeUserId ? await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', activeUserId) : { data: [] };
+      const hiddenIds = (blockResult.data || []).map(row => row.blocked_user_id);
+      setBlockedUserIds(hiddenIds);
       const requestResult = await supabase.from('favor_requests')
         .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at,requester_completed_at,helper_completed_at')
         .in('status', ['open', 'accepted'])
         .order('created_at', { ascending: false }).limit(100);
       if (requestResult.error) throw requestResult.error;
       const requestProfiles = await loadPublicReputations((requestResult.data || []).flatMap(item => [item.requester_id, item.accepted_by]));
-      setFavorRequests((requestResult.data || []).filter(item => !blockedUserIds.includes(item.requester_id) && !blockedUserIds.includes(item.accepted_by)).map(item => ({
+      setFavorRequests((requestResult.data || []).filter(item => !hiddenIds.includes(item.requester_id) && !hiddenIds.includes(item.accepted_by)).map(item => ({
         ...item,
         requesterProfile: requestProfiles[item.requester_id] || null,
         helperProfile: requestProfiles[item.accepted_by] || null,
       })));
-      const ratingResult = await supabase.from('favor_ratings').select('favor_request_id').eq('rater_id', session.user.id);
+      const ratingResult = await supabase.from('favor_ratings').select('favor_request_id').eq('rater_id', activeUserId);
       if (ratingResult.error) throw ratingResult.error;
       const ratedIds = (ratingResult.data || []).map(row => row.favor_request_id);
       setRatedRequestIds(ratedIds);
       const completedResult = await supabase.from('favor_requests')
-        .select('id,requester_id,accepted_by,title,description,created_at')
+        .select('id,requester_id,accepted_by,title,description,created_at,completed_at')
         .eq('status', 'completed')
-        .or('requester_id.eq.' + session.user.id + ',accepted_by.eq.' + session.user.id)
+        .or('requester_id.eq.' + activeUserId + ',accepted_by.eq.' + activeUserId)
         .order('completed_at', { ascending: false }).limit(30);
       if (completedResult.error) throw completedResult.error;
       setPendingRatings((completedResult.data || []).filter(item => !ratedIds.includes(item.id)));
@@ -409,6 +416,7 @@ export default function App() {
     try {
       const { data, error } = await supabase.rpc('complete_favor_request', { request_id: requestId });
       if (error) throw error;
+      setChatRequest(current => current?.id === requestId ? { ...current, ...data } : current);
       const finalised = data?.status === 'completed';
       Alert.alert(finalised ? 'Task completed' : 'Confirmation saved', finalised ? 'Dono taraf se completion confirm ho gaya. Ab aap rating de sakte hain.' : 'Aapki confirmation save ho gayi. Doosri taraf ki confirmation ka intezar hai.');
       await loadMilestone4();
@@ -504,6 +512,14 @@ export default function App() {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!session?.user?.id) return undefined;
+    const channel = supabase.channel('karmic-notifications-' + session.user.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => loadNotifications(session.user.id))
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [session?.user?.id]);
 
   useEffect(() => {
     if (!chatRequest?.id) return undefined;
@@ -703,7 +719,10 @@ export default function App() {
                                 {((isMine && !item.requester_completed_at) || (isAcceptedByMe && !item.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}><Text style={styles.secondaryText}>Mark completed</Text></TouchableOpacity> : <Text style={styles.badgeText}>Waiting for other side to confirm</Text>}
                               </>
                             ) : null}
-                            {item.requester_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(item.requester_id, { requestId: item.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(item.requester_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
+                            {(item.requester_id !== session?.user?.id || (item.accepted_by && item.accepted_by !== session?.user?.id)) ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}>
+                              {item.requester_id !== session?.user?.id ? <><TouchableOpacity onPress={() => showReportOptions(item.requester_id, { requestId: item.id })}><Text style={styles.badgeText}>Report creator</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(item.requester_id)}><Text style={styles.acceptDisabledText}>Block creator</Text></TouchableOpacity></> : null}
+                              {item.accepted_by && item.accepted_by !== session?.user?.id ? <><TouchableOpacity onPress={() => showReportOptions(item.accepted_by, { requestId: item.id })}><Text style={styles.badgeText}>Report helper</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(item.accepted_by)}><Text style={styles.acceptDisabledText}>Block helper</Text></TouchableOpacity></> : null}
+                            </View> : null}
                           </View>
                         );
                       })}
