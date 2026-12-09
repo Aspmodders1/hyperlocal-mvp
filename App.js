@@ -61,6 +61,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [createVisible, setCreateVisible] = useState(false);
+  const [createMode, setCreateMode] = useState('post');
   const [profileVisible, setProfileVisible] = useState(false);
   const [requestTitle, setRequestTitle] = useState('');
   const [requestDescription, setRequestDescription] = useState('');
@@ -557,7 +558,7 @@ export default function App() {
                   <Text style={styles.locationPillText}>◎ {coords ? 'Within 10 km' : 'Enable location'}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => { setFeedTab('requests'); loadMilestone4(); }}>
-                  <Text style={styles.headerIconText}>🔔</Text>
+                  <Text style={styles.headerIconText}>♧</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
                   <Text style={styles.headerIconText}>⌕</Text>
@@ -620,8 +621,8 @@ export default function App() {
                             <Text style={styles.postTitle}>{item.title}</Text>
                             {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
                             <Text style={styles.postDate}>{new Date(item.created_at).toLocaleDateString()} · {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
-                            {canAccept ? <TouchableOpacity style={styles.acceptGlass} onPress={() => acceptFavorRequest(item.id)} disabled={busy}><Text style={styles.acceptText}>Accept Task · 10 km</Text></TouchableOpacity> : null}
-                            {item.status === 'open' && !isMine && !canAccept ? <Text style={styles.postDistance}>10 km ke andar location enable karke accept karein.</Text> : null}
+                            {canAccept ? <TouchableOpacity style={styles.acceptGlass} onPress={() => acceptFavorRequest(item.id)} disabled={busy}><Text style={styles.acceptText}>Accept</Text></TouchableOpacity> : null}
+                            {item.status === 'open' && !isMine && !canAccept ? <View style={[styles.acceptGlass, styles.acceptDisabled]}><Text style={styles.acceptDisabledText}>Outside 10 km</Text></View> : null}
                             {(item.status === 'accepted' || item.status === 'completed') && (isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => openChat(item)}><Text style={styles.secondaryText}>Open chat</Text></TouchableOpacity> : null}
                             {item.status === 'accepted' && (isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}><Text style={styles.secondaryText}>Task complete</Text></TouchableOpacity> : null}
                             {item.status === 'completed' && isMine && !ratedRequestIds.includes(item.id) ? (
@@ -684,29 +685,41 @@ export default function App() {
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
               <View style={styles.modalHeadingRow}>
-                <View><Text style={styles.modalEyebrow}>KARMIC COMMUNITY</Text><Text style={styles.modalTitle}>Create a post</Text></View>
+                <View><Text style={styles.modalEyebrow}>KARMIC</Text><Text style={styles.modalTitle}>{createMode === 'post' ? 'Create a post' : 'Ask for a favour'}</Text></View>
                 <TouchableOpacity onPress={() => setCreateVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
               </View>
+              <View style={styles.createModeSwitch}>
+                <TouchableOpacity style={[styles.createModeTab, createMode === 'post' && styles.createModeTabActive]} onPress={() => setCreateMode('post')}>
+                  <Text style={[styles.createModeText, createMode === 'post' && styles.createModeTextActive]}>Post</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.createModeTab, createMode === 'request' && styles.createModeTabActive]} onPress={() => setCreateMode('request')}>
+                  <Text style={[styles.createModeText, createMode === 'request' && styles.createModeTextActive]}>Ask for a favour</Text>
+                </TouchableOpacity>
+              </View>
               <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="Add a title (optional)" placeholderTextColor="#77808f" style={styles.input} maxLength={110} />
-                <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="What's happening in your neighbourhood?" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
-                <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category" placeholderTextColor="#77808f" style={styles.input} maxLength={30} />
-                <TouchableOpacity style={styles.glassButton} onPress={choosePostMedia} disabled={busy}><Text style={styles.secondaryText}>＋ Add photo or video</Text></TouchableOpacity>
-                {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}</Text> : null}
-                <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish to Karmic</Text>}
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location to publish'}</Text></TouchableOpacity>
-                <View style={styles.divider} />
-                <Text style={styles.modalTitle}>Ask for a favour</Text>
-                
-                <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="What help do you need?" placeholderTextColor="#77808f" style={styles.input} maxLength={120} />
-                <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Add details" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
-                <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category: delivery, help..." placeholderTextColor="#77808f" style={styles.input} maxLength={40} />
-                <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>{coords ? 'Location ready' : 'Enable location'}</Text></TouchableOpacity>
-                <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish help request</Text>}
-                </TouchableOpacity>
+                {createMode === 'post' ? (
+                  <>
+                    <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="Add a title (optional)" placeholderTextColor="#77808f" style={styles.input} maxLength={110} />
+                    <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="What's happening around you?" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
+                    <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category" placeholderTextColor="#77808f" style={styles.input} maxLength={30} />
+                    <TouchableOpacity style={styles.glassButton} onPress={choosePostMedia} disabled={busy}><Text style={styles.secondaryText}>＋ Add photo or video</Text></TouchableOpacity>
+                    {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}</Text> : null}
+                    <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location'}</Text></TouchableOpacity>
+                    <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
+                      {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish post</Text>}
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <>
+                    <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="What favour do you need?" placeholderTextColor="#77808f" style={styles.input} maxLength={120} />
+                    <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Add details (optional)" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
+                    <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category" placeholderTextColor="#77808f" style={styles.input} maxLength={40} />
+                    <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location'}</Text></TouchableOpacity>
+                    <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
+                      {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Send request</Text>}
+                    </TouchableOpacity>
+                  </>
+                )}
               </ScrollView>
             </View>
           </View>
@@ -740,7 +753,7 @@ export default function App() {
 const styles = StyleSheet.create({
   safe:{flex:1,backgroundColor:'#0B0E14'},
   flex:{flex:1},
-  container:{flexGrow:1,paddingHorizontal:16,paddingTop:16,paddingBottom:18},
+  container:{flexGrow:1,paddingHorizontal:16,paddingTop:12,paddingBottom:120},
   panel:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:18},
   heading:{color:'#F5F7FA',fontSize:27,fontWeight:'800',marginBottom:8},
   subheading:{color:'#A7B1BC',fontSize:14,lineHeight:21,marginBottom:22},
@@ -785,6 +798,13 @@ const styles = StyleSheet.create({
   postDate:{color:'#8995A2',fontSize:10,marginTop:9},
   acceptGlass:{minHeight:44,paddingHorizontal:16,borderRadius:13,borderWidth:1,borderColor:'rgba(255,255,255,0.20)',backgroundColor:'rgba(52,211,153,0.16)',alignItems:'center',justifyContent:'center',marginTop:10},
   acceptText:{color:'#DDFCEF',fontWeight:'800',fontSize:13},
+  acceptDisabled:{backgroundColor:'rgba(255,255,255,0.035)',borderColor:'rgba(255,255,255,0.10)'},
+  acceptDisabledText:{color:'#8995A2',fontSize:12,fontWeight:'700'},
+  createModeSwitch:{height:46,flexDirection:'row',padding:4,borderRadius:16,backgroundColor:'rgba(255,255,255,0.05)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)',marginBottom:16},
+  createModeTab:{flex:1,alignItems:'center',justifyContent:'center',borderRadius:12},
+  createModeTabActive:{backgroundColor:'rgba(52,211,153,0.14)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)'},
+  createModeText:{color:'#94A3B8',fontSize:13,fontWeight:'700'},
+  createModeTextActive:{color:'#B9F5DC'},
   glassButton:{minHeight:46,borderRadius:14,borderWidth:1,borderColor:'rgba(255,255,255,0.20)',backgroundColor:'rgba(255,255,255,0.09)',alignItems:'center',justifyContent:'center',marginTop:7,marginBottom:8},
   secondaryText:{color:'#E7EEF2',fontWeight:'700'},
   mapCard:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:10},
@@ -792,7 +812,7 @@ const styles = StyleSheet.create({
   map:{flex:1,backgroundColor:'#0B0E14'},
   floatingPlus:{position:'absolute',right:22,bottom:88,width:58,height:58,borderRadius:29,backgroundColor:'rgba(52,211,153,0.18)',borderWidth:1,borderColor:'rgba(255,255,255,0.20)',alignItems:'center',justifyContent:'center',elevation:6},
   floatingPlusText:{color:'#B9F5DC',fontSize:34,fontWeight:'400',lineHeight:39},
-  bottomNav:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',paddingTop:8,paddingBottom:Platform.OS==='android'?10:16,paddingHorizontal:10,backgroundColor:'rgba(255,255,255,0.09)',borderTopWidth:1,borderTopColor:'rgba(255,255,255,0.20)'},
+  bottomNav:{flexDirection:'row',justifyContent:'space-around',alignItems:'center',marginHorizontal:14,marginBottom:Platform.OS==='android'?8:12,paddingTop:8,paddingBottom:Platform.OS==='android'?10:14,paddingHorizontal:10,backgroundColor:'rgba(13,17,24,0.94)',borderWidth:1,borderColor:'rgba(255,255,255,0.16)',borderRadius:26,elevation:8},
   navButton:{flex:1,alignItems:'center',justifyContent:'center',minHeight:48,gap:2},
   navIcon:{color:'#8793A0',fontSize:21,fontWeight:'700'},
   navSelected:{color:'#34D399'},
