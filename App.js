@@ -1,7 +1,7 @@
 import 'react-native-url-polyfill/auto';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Platform, SafeAreaView,
+  ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
 import WebView from 'react-native-webview';
@@ -26,7 +26,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 const MAP_HTML = [
   '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">',
   '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">',
-  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0b1728}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#13243a;color:#f5f8ff}.leaflet-popup-content{font:14px Arial}.pin-title{font-weight:700;margin-bottom:4px}.pin-meta{color:#69e3c1;font-size:12px}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div>',
+  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0B0E14}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:rgba(255,255,255,0.08);color:#F4F0E8}.leaflet-popup-content{font:14px Arial}.pin-title{font-weight:700;margin-bottom:4px}.pin-meta{color:#D6BD8A;font-size:12px}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div>',
   '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>',
   'const data=__MAP_DATA__;const map=L.map("map",{zoomControl:true}).setView([22.5,79],5);',
   'L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);',
@@ -36,7 +36,7 @@ const MAP_HTML = [
   'const category=String(p.category||"general").replace(/[&<>"]/g,"");',
   'marker.bindPopup("<div class=\\"pin-title\\">"+title+"</div><div class=\\"pin-meta\\">"+category+" · Tap for details</div>");',
   'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:"post",id:p.id}));});bounds.push([p.latitude,p.longitude]);});',
-  'if(data.coords){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#071522",weight:2,fillColor:"#69e3c1",fillOpacity:1}).addTo(map).bindPopup("Your location");bounds.push([data.coords.latitude,data.coords.longitude]);}',
+  'if(data.coords){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#0B0E14",weight:2,fillColor:"#D6BD8A",fillOpacity:1}).addTo(map).bindPopup("Your location");bounds.push([data.coords.latitude,data.coords.longitude]);}',
   'if(bounds.length){map.fitBounds(bounds,{padding:[28,28],maxZoom:14});}setTimeout(function(){map.invalidateSize();},250);',
   '</script></body></html>'
 ].join('');
@@ -57,6 +57,8 @@ export default function App() {
   const [postMedia, setPostMedia] = useState(null);
   const [feedLoading, setFeedLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
+  const [createVisible, setCreateVisible] = useState(false);
+  const [profileVisible, setProfileVisible] = useState(false);
   const [requestTitle, setRequestTitle] = useState('');
   const [requestDescription, setRequestDescription] = useState('');
   const [requestCategory, setRequestCategory] = useState('delivery');
@@ -250,6 +252,7 @@ export default function App() {
       setPostTitle('');
       setPostDescription('');
       setPostMedia(null);
+      setCreateVisible(false);
       Alert.alert('Post published', 'Aapki post sabhi signed-in users ki feed me dikh sakti hai.');
       await loadFeed();
     } catch (error) {
@@ -564,28 +567,28 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor="#08111f" />
+      <StatusBar barStyle="light-content" backgroundColor="#0B0E14" translucent={false} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.brandRow}>
-            <View style={styles.logo}><Text style={styles.logoText}>H</Text></View>
-            <View><Text style={styles.brand}>Hyperlocal</Text><Text style={styles.tagline}>Your neighbourhood, together.</Text></View>
+            <View style={styles.logo}><Text style={styles.logoText}>K</Text></View>
+            <View><Text style={styles.brand}>Karmic</Text><Text style={styles.tagline}>Good neighbours. Good karma.</Text></View>
           </View>
 
           {screen !== 'home' ? (
             <View style={styles.panel}>
-              <Text style={styles.eyebrow}>MILESTONE 1</Text>
+              
               <Text style={styles.heading}>{authMode === 'signup' ? 'Create account' : 'Welcome nearby'}</Text>
               <Text style={styles.subheading}>Email aur password se aasani se sign in karein.</Text>
               <Text style={styles.label}>Email address</Text>
               <TextInput value={email} onChangeText={setEmail} placeholder="you@example.com"
-                placeholderTextColor="#718096" keyboardType="email-address" autoCapitalize="none"
+                placeholderTextColor="#81838B" keyboardType="email-address" autoCapitalize="none"
                 autoCorrect={false} style={styles.input} />
               <Text style={styles.label}>Password (minimum 8 characters)</Text>
               <TextInput value={password} onChangeText={setPassword} placeholder="Enter password"
-                placeholderTextColor="#718096" secureTextEntry autoCapitalize="none" style={styles.input} />
+                placeholderTextColor="#81838B" secureTextEntry autoCapitalize="none" style={styles.input} />
               <TouchableOpacity style={styles.primaryButton} onPress={submitPasswordAuth} disabled={busy}>
-                {busy ? <ActivityIndicator color="#06101d" /> : <Text style={styles.primaryText}>{authMode === 'signup' ? 'Create account' : 'Login with password'}</Text>}
+                {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>{authMode === 'signup' ? 'Create account' : 'Login with password'}</Text>}
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setAuthMode(authMode === 'signup' ? 'signin' : 'signup')}>
                 <Text style={styles.link}>{authMode === 'signup' ? 'Already have an account? Login' : 'New here? Create account'}</Text>
@@ -594,7 +597,7 @@ export default function App() {
             </View>
           ) : (
             <View style={styles.panel}>
-              <Text style={styles.eyebrow}>MILESTONE 2 + 3</Text>
+              
               <Text style={styles.heading}>Nearby community</Text>
               <Text style={styles.subheading}>Signed in as {session?.user?.email || 'your account'}.</Text>
               <View style={styles.reputationPanel}>
@@ -606,18 +609,18 @@ export default function App() {
               <View style={styles.infoCard}>
                 <Text style={styles.infoTitle}>Your location</Text>
                 <Text style={styles.infoText}>{locationText}</Text>
-                {coords ? <Text style={styles.coordinates}>{coords.latitude.toFixed(4)}, {coords.longitude.toFixed(4)}</Text> : null}
+                
                 <TouchableOpacity style={styles.primaryButton} onPress={enableLocation} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#06101d" /> : <Text style={styles.primaryText}>Enable / refresh my location</Text>}
+                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Enable / refresh my location</Text>}
                 </TouchableOpacity>
               </View>
 
               <View style={styles.infoCard}>
                 <Text style={styles.infoTitle}>Share with your neighbourhood</Text>
                 <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="What's happening? (optional title)"
-                  placeholderTextColor="#718096" style={styles.input} maxLength={110} />
+                  placeholderTextColor="#81838B" style={styles.input} maxLength={110} />
                 <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="Write a post..."
-                  placeholderTextColor="#718096" style={[styles.input, styles.multiline]} multiline />
+                  placeholderTextColor="#81838B" style={[styles.input, styles.multiline]} multiline />
                 <TouchableOpacity style={styles.secondaryButton} onPress={choosePostMedia} disabled={busy}>
                   <Text style={styles.secondaryText}>＋ Photo / Video add karein (20 MB max)</Text>
                 </TouchableOpacity>
@@ -626,44 +629,38 @@ export default function App() {
                   <TouchableOpacity onPress={() => setPostMedia(null)}><Text style={styles.link}>Remove media</Text></TouchableOpacity>
                 </View> : null}
                 <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category (e.g. help, alert, general)"
-                  placeholderTextColor="#718096" style={styles.input} maxLength={30} />
+                  placeholderTextColor="#81838B" style={styles.input} maxLength={30} />
                 <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#06101d" /> : <Text style={styles.primaryText}>Publish local post</Text>}
+                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish local post</Text>}
                 </TouchableOpacity>
                 <Text style={styles.footnote}>Publishing requires location permission. Posts are visible to signed-in users.</Text>
               </View>
 
               <View style={styles.infoCard}>
-                <Text style={styles.eyebrow}>MILESTONE 4</Text>
+                
                 <Text style={styles.infoTitle}>Mujhe Yeh Chahiye · Local help</Text>
                 <Text style={styles.infoText}>Requests sabhi signed-in users ko dikhengi. Accept sirf creator se 10 km ke andar ke users kar sakte hain.</Text>
-                <Text style={styles.label}>Location latitude</Text>
-                <TextInput value={requestLat} onChangeText={setRequestLat} placeholder="e.g. 25.5941"
-                  placeholderTextColor="#718096" keyboardType="decimal-pad" style={styles.input} />
-                <Text style={styles.label}>Location longitude</Text>
-                <TextInput value={requestLon} onChangeText={setRequestLon} placeholder="e.g. 85.1376"
-                  placeholderTextColor="#718096" keyboardType="decimal-pad" style={styles.input} />
                 <Text style={styles.label}>Request title</Text>
                 <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="Mujhe medicine / delivery / help chahiye"
-                  placeholderTextColor="#718096" style={styles.input} maxLength={120} />
+                  placeholderTextColor="#81838B" style={styles.input} maxLength={120} />
                 <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Details likhein"
-                  placeholderTextColor="#718096" style={[styles.input, styles.multiline]} multiline />
+                  placeholderTextColor="#81838B" style={[styles.input, styles.multiline]} multiline />
                 <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category: delivery, help..."
-                  placeholderTextColor="#718096" style={styles.input} maxLength={40} />
+                  placeholderTextColor="#81838B" style={styles.input} maxLength={40} />
                 <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
-                  {busy ? <ActivityIndicator color="#06101d" /> : <Text style={styles.primaryText}>Mujhe Yeh Chahiye · Request post karein</Text>}
+                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Mujhe Yeh Chahiye · Request post karein</Text>}
                 </TouchableOpacity>
                 <View style={styles.divider} />
                 <Text style={styles.infoTitle}>Local broadcast message</Text>
                 <TextInput value={broadcastText} onChangeText={setBroadcastText} placeholder="Apne aas-paas ke logon ko message bhejein"
-                  placeholderTextColor="#718096" style={[styles.input, styles.multiline]} multiline maxLength={4000} />
+                  placeholderTextColor="#81838B" style={[styles.input, styles.multiline]} multiline maxLength={4000} />
                 <TouchableOpacity style={styles.secondaryButton} onPress={sendLocalBroadcast} disabled={busy}>
                   <Text style={styles.secondaryText}>10 km area mein broadcast karein</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={loadMilestone4}>
                   <Text style={styles.link}>Refresh local requests & messages</Text>
                 </TouchableOpacity>
-                {milestone4Loading ? <ActivityIndicator color="#69e3c1" style={{ margin: 10 }} /> : null}
+                {milestone4Loading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 10 }} /> : null}
                 <Text style={styles.infoTitle}>Nearby active requests</Text>
                 {favorRequests.length === 0 ? <Text style={styles.infoText}>Abhi koi nearby open ya accepted request nahi hai.</Text> : null}
                 {favorRequests.map(item => {
@@ -698,7 +695,7 @@ export default function App() {
                               <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
                                 {[1,2,3,4,5].map(star => (
                                   <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({ ...current, [category.key]: star }))} style={{ padding: 7 }}>
-                                    <Text style={{ color: star <= ratingDraft[category.key] ? '#ffd166' : '#718096', fontSize: 26 }}>★</Text>
+                                    <Text style={{ color: star <= ratingDraft[category.key] ? '#D6BD8A' : '#81838B', fontSize: 26 }}>★</Text>
                                   </TouchableOpacity>
                                 ))}
                               </View>
@@ -728,7 +725,7 @@ export default function App() {
                     <View style={{ maxHeight: 260 }}>
                       <ScrollView nestedScrollEnabled>
                         {chatMessages.map(message => (
-                          <View key={message.id} style={{ alignSelf: message.sender_id === session.user.id ? 'flex-end' : 'flex-start', backgroundColor: '#13243a', borderRadius: 12, padding: 10, marginVertical: 4, maxWidth: '88%' }}>
+                          <View key={message.id} style={{ alignSelf: message.sender_id === session.user.id ? 'flex-end' : 'flex-start', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 12, padding: 10, marginVertical: 4, maxWidth: '88%' }}>
                             <Text style={styles.infoText}>{message.body}</Text>
                             <Text style={styles.postDate}>{new Date(message.created_at).toLocaleTimeString()}</Text>
                           </View>
@@ -736,7 +733,7 @@ export default function App() {
                       </ScrollView>
                     </View>
                     <TextInput value={chatDraft} onChangeText={setChatDraft}
-                      placeholder="Private message likhein..." placeholderTextColor="#718096"
+                      placeholder="Private message likhein..." placeholderTextColor="#81838B"
                       style={styles.input} maxLength={4000} />
                     <TouchableOpacity style={styles.primaryButton} onPress={sendChatMessage} disabled={busy}>
                       <Text style={styles.primaryText}>Send private message</Text>
@@ -757,12 +754,7 @@ export default function App() {
               </View>
 
               <View style={styles.switchRow}>
-                <TouchableOpacity style={[styles.switchButton, viewMode === 'feed' && styles.switchActive]} onPress={() => setViewMode('feed')}>
-                  <Text style={[styles.switchText, viewMode === 'feed' && styles.switchTextActive]}>Feed</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.switchButton, viewMode === 'map' && styles.switchActive]} onPress={() => setViewMode('map')}>
-                  <Text style={[styles.switchText, viewMode === 'map' && styles.switchTextActive]}>Map view</Text>
-                </TouchableOpacity>
+
               </View>
 
               {viewMode === 'map' ? (
@@ -784,10 +776,10 @@ export default function App() {
               ) : (
                 <>
                   <View style={styles.feedHeader}>
-                    <Text style={styles.infoTitle}>Nearby posts {coords ? '· within 10 km' : '· latest'}</Text>
+                    <Text style={styles.infoTitle}>Community feed · all posts</Text>
                     <TouchableOpacity onPress={() => loadFeed()}><Text style={styles.link}>Refresh</Text></TouchableOpacity>
                   </View>
-                  {feedLoading ? <ActivityIndicator color="#69e3c1" style={{ margin: 18 }} /> : null}
+                  {feedLoading ? <ActivityIndicator color="#D6BD8A" style={{ margin: 18 }} /> : null}
                   {!feedLoading && posts.length === 0 ? <Text style={styles.infoText}>Abhi koi post nahi hai. Pehli post aap share kar sakte hain.</Text> : null}
                   {posts.map(post => (
                     <View key={post.id} style={styles.postCard}>
@@ -814,61 +806,139 @@ export default function App() {
           )}
           <Text style={styles.footer}>A small favour can make a big difference.</Text>
         </ScrollView>
+        {screen === 'home' ? (
+          <View style={styles.bottomNav}>
+            <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}>
+              <Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text>
+              <Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Feed</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('map')}>
+              <Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text>
+              <Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Map</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => setCreateVisible(true)}>
+              <View style={styles.navPlus}><Text style={styles.navPlusText}>＋</Text></View>
+              <Text style={styles.navLabel}>Create</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => setProfileVisible(true)}>
+              <Text style={styles.navIcon}>◉</Text>
+              <Text style={styles.navLabel}>Profile</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() => setCreateVisible(false)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHeadingRow}>
+                <View><Text style={styles.modalEyebrow}>KARMIC COMMUNITY</Text><Text style={styles.modalTitle}>Create a post</Text></View>
+                <TouchableOpacity onPress={() => setCreateVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+              </View>
+              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                <TextInput value={postTitle} onChangeText={setPostTitle} placeholder="Add a title (optional)" placeholderTextColor="#77808f" style={styles.input} maxLength={110} />
+                <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="What's happening in your neighbourhood?" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
+                <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category" placeholderTextColor="#77808f" style={styles.input} maxLength={30} />
+                <TouchableOpacity style={styles.glassButton} onPress={choosePostMedia} disabled={busy}><Text style={styles.secondaryText}>＋ Add photo or video</Text></TouchableOpacity>
+                {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}</Text> : null}
+                <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location to publish'}</Text></TouchableOpacity>
+                <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
+                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish to Karmic</Text>}
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+        <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() => setProfileVisible(false)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHeadingRow}>
+                <View><Text style={styles.modalEyebrow}>YOUR KARMIC ID</Text><Text style={styles.modalTitle}>Profile & reputation</Text></View>
+                <TouchableOpacity onPress={() => setProfileVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+              </View>
+              <Text style={styles.infoText}>{session?.user?.email || 'Community member'}</Text>
+              <View style={styles.reputationPanel}>
+                <Text style={styles.reputationHeadline}>{Number(profileReputation?.overall_reputation_score || 0).toFixed(2)} / 5 ★</Text>
+                <Text style={styles.profileBadge}>{reputationBadge(profileReputation)}</Text>
+                <Text style={styles.reputationLine}>Body Language  {Number(profileReputation?.body_language_score || 0).toFixed(2)} / 5</Text>
+                <Text style={styles.reputationLine}>Style  {Number(profileReputation?.style_score || 0).toFixed(2)} / 5</Text>
+                <Text style={styles.reputationLine}>Reputation  {Number(profileReputation?.reputation_score || 0).toFixed(2)} / 5</Text>
+                <Text style={styles.footnote}>{profileReputation?.rating_count || 0} completed-task ratings</Text>
+              </View>
+              <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {locationText}</Text></TouchableOpacity>
+              <TouchableOpacity style={styles.primaryButton} onPress={() => { setProfileVisible(false); signOut(); }} disabled={busy}><Text style={styles.primaryText}>Sign out</Text></TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#08111f' },
+  safe: { flex: 1, backgroundColor: '#0B0E14' },
   flex: { flex: 1 },
-  container: { flexGrow: 1, padding: 22, paddingTop: Platform.OS === 'android' ? 34 : 22, justifyContent: 'center' },
-  brandRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 30, gap: 12 },
-  logo: { width: 48, height: 48, borderRadius: 16, backgroundColor: '#69e3c1', alignItems: 'center', justifyContent: 'center' },
-  logoText: { color: '#071522', fontSize: 26, fontWeight: '900' },
-  brand: { color: '#f5f8ff', fontSize: 23, fontWeight: '800', letterSpacing: 0.2 },
-  tagline: { color: '#9aa9bd', fontSize: 12, marginTop: 2 },
-  panel: { backgroundColor: '#111e30', borderColor: '#263951', borderWidth: 1, borderRadius: 24, padding: 22 },
-  eyebrow: { color: '#69e3c1', fontSize: 11, fontWeight: '800', letterSpacing: 2, marginBottom: 12 },
-  heading: { color: '#f5f8ff', fontSize: 29, fontWeight: '800', marginBottom: 8 },
-  subheading: { color: '#a9b7c9', fontSize: 14, lineHeight: 21, marginBottom: 24 },
-  label: { color: '#dce6f2', fontSize: 13, fontWeight: '700', marginBottom: 8 },
-  input: { minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: '#344961', backgroundColor: '#0a1626', color: '#ffffff', paddingHorizontal: 15, fontSize: 16, marginBottom: 16 },
-  primaryButton: { minHeight: 52, borderRadius: 14, backgroundColor: '#69e3c1', alignItems: 'center', justifyContent: 'center', marginTop: 4, paddingHorizontal: 12 },
-  primaryText: { color: '#071522', fontWeight: '800', fontSize: 15 },
-  link: { color: '#69e3c1', textAlign: 'center', padding: 14, fontWeight: '700' },
-  footnote: { color: '#8394aa', fontSize: 11, lineHeight: 16, marginTop: 14, textAlign: 'center' },
+  container: { flexGrow: 1, padding: 18, paddingTop: Platform.OS === 'android' ? 20 : 24, paddingBottom: 24 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 24, gap: 12 },
+  logo: { width: 46, height: 46, borderRadius: 16, backgroundColor: '#D6BD8A', alignItems: 'center', justifyContent: 'center' },
+  logoText: { color: '#0B0E14', fontSize: 25, fontWeight: '900' },
+  brand: { color: '#F4F0E8', fontSize: 25, fontWeight: '800', letterSpacing: 1.2 },
+  tagline: { color: '#A7A7AD', fontSize: 12, marginTop: 3, letterSpacing: 0.4 },
+  panel: { backgroundColor: 'rgba(255,255,255,0.045)', borderColor: 'rgba(255,255,255,0.18)', borderWidth: 1, borderRadius: 26, padding: 18 },
+  eyebrow: { color: '#D6BD8A', fontSize: 10, fontWeight: '800', letterSpacing: 2, marginBottom: 12 },
+  heading: { color: '#F4F0E8', fontSize: 29, fontWeight: '800', marginBottom: 8 },
+  subheading: { color: '#A7A7AD', fontSize: 14, lineHeight: 21, marginBottom: 22 },
+  label: { color: '#D8D3C8', fontSize: 13, fontWeight: '700', marginBottom: 8 },
+  input: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', backgroundColor: 'rgba(255,255,255,0.055)', color: '#F4F0E8', paddingHorizontal: 15, fontSize: 16, marginBottom: 14 },
+  primaryButton: { minHeight: 52, borderRadius: 17, backgroundColor: '#D6BD8A', alignItems: 'center', justifyContent: 'center', marginTop: 6, paddingHorizontal: 14 },
+  primaryText: { color: '#0B0E14', fontWeight: '900', fontSize: 15 },
+  link: { color: '#D6BD8A', textAlign: 'center', padding: 14, fontWeight: '700' },
+  footnote: { color: '#898B92', fontSize: 11, lineHeight: 16, marginTop: 14, textAlign: 'center' },
   feedHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, marginBottom: 8 },
   multiline: { minHeight: 82, textAlignVertical: 'top', paddingTop: 12 },
-  postCard: { backgroundColor: '#0a1626', borderColor: '#263951', borderWidth: 1, borderRadius: 16, padding: 15, marginBottom: 11 },
-  reputationPanel: { backgroundColor: '#0a1626', borderColor: '#34516a', borderWidth: 1, borderRadius: 15, padding: 14, marginBottom: 14 },
-  reputationHeadline: { color: '#69e3c1', fontSize: 18, fontWeight: '900' },
-  reputationLine: { color: '#9eb1c7', fontSize: 11, lineHeight: 17, marginTop: 6 },
-  postAuthor: { color: '#c9d8e8', fontSize: 12, fontWeight: '700', marginBottom: 7 },
-  mediaPreview: { marginTop: 10, marginBottom: 12, backgroundColor: '#13243a', borderRadius: 12, padding: 8 },
-  mediaPreviewImage: { width: '100%', height: 180, borderRadius: 10 },
-  feedImage: { width: '100%', height: 220, borderRadius: 12, marginTop: 10, backgroundColor: '#13243a' },
-  videoCard: { minHeight: 150, borderRadius: 12, marginTop: 10, backgroundColor: '#13243a', alignItems: 'center', justifyContent: 'center' },
-  videoText: { color: '#69e3c1', fontWeight: '800', fontSize: 16 },
+  postCard: { backgroundColor: 'rgba(255,255,255,0.055)', borderColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderRadius: 22, padding: 16, marginBottom: 13 },
+  reputationPanel: { backgroundColor: 'rgba(255,255,255,0.06)', borderColor: 'rgba(214,189,138,0.35)', borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 14 },
+  reputationHeadline: { color: '#D6BD8A', fontSize: 20, fontWeight: '900' },
+  reputationLine: { color: '#B6B0A3', fontSize: 12, lineHeight: 18, marginTop: 7 },
+  profileBadge: { color: '#D6BD8A', fontSize: 11, letterSpacing: 1.4, fontWeight: '900', marginTop: 7 },
+  postAuthor: { color: '#D8D3C8', fontSize: 12, fontWeight: '700', marginBottom: 8 },
+  mediaPreview: { marginTop: 10, marginBottom: 12, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 14, padding: 8 },
+  mediaPreviewImage: { width: '100%', height: 180, borderRadius: 12 },
+  feedImage: { width: '100%', height: 220, borderRadius: 16, marginTop: 12, backgroundColor: 'rgba(255,255,255,0.08)' },
+  videoCard: { minHeight: 150, borderRadius: 16, marginTop: 12, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
+  videoText: { color: '#D6BD8A', fontWeight: '800', fontSize: 16 },
   postMeta: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  postCategory: { color: '#69e3c1', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  postDistance: { color: '#9aa9bd', fontSize: 11 },
-  postTitle: { color: '#f5f8ff', fontSize: 16, fontWeight: '800', marginBottom: 6 },
-  postDate: { color: '#667991', fontSize: 10, marginTop: 9 },
-  infoCard: { backgroundColor: '#0a1626', borderColor: '#263951', borderWidth: 1, borderRadius: 17, padding: 16, marginBottom: 14 },
-  infoTitle: { color: '#f5f8ff', fontSize: 16, fontWeight: '800', marginBottom: 7 },
-  infoText: { color: '#a9b7c9', fontSize: 13, lineHeight: 20 },
-  coordinates: { color: '#69e3c1', fontSize: 12, marginTop: 8 },
-  switchRow: { flexDirection: 'row', backgroundColor: '#0a1626', borderRadius: 14, padding: 4, marginTop: 4, marginBottom: 14 },
-  switchButton: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  switchActive: { backgroundColor: '#69e3c1' },
-  switchText: { color: '#a9b7c9', fontWeight: '700' },
-  switchTextActive: { color: '#071522' },
-  mapCard: { backgroundColor: '#0a1626', borderColor: '#263951', borderWidth: 1, borderRadius: 17, padding: 12, marginBottom: 14 },
-  divider: { height: 1, backgroundColor: '#263951', marginVertical: 16 },
-  mapFrame: { height: 360, borderRadius: 13, overflow: 'hidden', marginTop: 12, backgroundColor: '#0b1728' },
-  map: { flex: 1, backgroundColor: '#0b1728' },
-  secondaryButton: { minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: '#40536a', alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  secondaryText: { color: '#dce6f2', fontWeight: '700' },
-  footer: { color: '#667991', textAlign: 'center', fontSize: 11, marginTop: 22 },
+  postCategory: { color: '#D6BD8A', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
+  postDistance: { color: '#A7A7AD', fontSize: 11 },
+  postTitle: { color: '#F4F0E8', fontSize: 17, fontWeight: '800', marginBottom: 7 },
+  postDate: { color: '#777B85', fontSize: 10, marginTop: 10 },
+  infoCard: { backgroundColor: 'rgba(255,255,255,0.045)', borderColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderRadius: 22, padding: 16, marginBottom: 15 },
+  infoTitle: { color: '#F4F0E8', fontSize: 17, fontWeight: '800', marginBottom: 8 },
+  infoText: { color: '#A7A7AD', fontSize: 13, lineHeight: 20 },
+  coordinates: { color: '#D6BD8A', fontSize: 12, marginTop: 8 },
+  switchRow: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 16, padding: 4, marginTop: 4, marginBottom: 14 },
+  switchButton: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  switchActive: { backgroundColor: '#D6BD8A' },
+  switchText: { color: '#A7A7AD', fontWeight: '700' },
+  switchTextActive: { color: '#0B0E14' },
+  mapCard: { backgroundColor: 'rgba(255,255,255,0.045)', borderColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderRadius: 22, padding: 13, marginBottom: 14 },
+  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.14)', marginVertical: 16 },
+  mapFrame: { height: 360, borderRadius: 16, overflow: 'hidden', marginTop: 12, backgroundColor: '#0B0E14' },
+  map: { flex: 1, backgroundColor: '#0B0E14' },
+  secondaryButton: { minHeight: 48, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center', justifyContent: 'center', marginTop: 5 },
+  secondaryText: { color: '#E7E2D8', fontWeight: '700' },
+  glassButton: { minHeight: 48, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center', marginTop: 7, marginBottom: 8 },
+  bottomNav: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingTop: 9, paddingBottom: Platform.OS === 'android' ? 10 : 16, paddingHorizontal: 10, backgroundColor: 'rgba(255,255,255,0.07)', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.18)' },
+  navButton: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, gap: 2 },
+  navIcon: { color: '#858790', fontSize: 21, fontWeight: '700' },
+  navLabel: { color: '#858790', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  navSelected: { color: '#D6BD8A' },
+  navPlus: { width: 34, height: 30, borderRadius: 12, backgroundColor: '#D6BD8A', alignItems: 'center', justifyContent: 'center' },
+  navPlusText: { color: '#0B0E14', fontSize: 25, fontWeight: '500', lineHeight: 29 },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.65)' },
+  modalSheet: { maxHeight: '88%', padding: 20, paddingBottom: 28, backgroundColor: '#15171E', borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
+  modalHeadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 },
+  modalEyebrow: { color: '#D6BD8A', fontSize: 10, letterSpacing: 2, fontWeight: '900', marginBottom: 6 },
+  modalTitle: { color: '#F4F0E8', fontSize: 23, fontWeight: '900' },
+  closeButton: { width: 40, height: 40, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  closeText: { color: '#F4F0E8', fontSize: 27, lineHeight: 30 },
+  footer: { color: '#777B85', textAlign: 'center', fontSize: 11, marginTop: 22 },
 });
