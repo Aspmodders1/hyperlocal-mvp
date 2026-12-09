@@ -31,7 +31,7 @@ const MAP_HTML = [
   'L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);',
   'const bounds=[];data.posts.forEach(function(p){if(typeof p.latitude!=="number"||typeof p.longitude!=="number")return;',
   'const marker=L.marker([p.latitude,p.longitude]).addTo(map);',
-  'const title=String(p.title||"Community post").replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]});',
+  'const title=String(p.title||"Community post").replace(/[&<>]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;"}[c]});',
   'const category=String(p.category||"general").replace(/[&<>"]/g,"");',
   'marker.bindPopup("<div class=\\"pin-title\\">"+title+"</div><div class=\\"pin-meta\\">"+category+" · Tap for details</div>");',
   'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:"post",id:p.id}));});bounds.push([p.latitude,p.longitude]);});',
