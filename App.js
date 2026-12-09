@@ -55,6 +55,15 @@ export default function App() {
   const [postCategory, setPostCategory] = useState('general');
   const [feedLoading, setFeedLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
+  const [requestTitle, setRequestTitle] = useState('');
+  const [requestDescription, setRequestDescription] = useState('');
+  const [requestCategory, setRequestCategory] = useState('delivery');
+  const [requestLat, setRequestLat] = useState('');
+  const [requestLon, setRequestLon] = useState('');
+  const [favorRequests, setFavorRequests] = useState([]);
+  const [broadcastText, setBroadcastText] = useState('');
+  const [broadcasts, setBroadcasts] = useState([]);
+  const [milestone4Loading, setMilestone4Loading] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -185,6 +194,128 @@ export default function App() {
     }
   }
 
+  async function loadMilestone4() {
+    setMilestone4Loading(true);
+    try {
+      const [requestResult, messageResult] = await Promise.all([
+        supabase.from('favor_requests')
+          .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at')
+          .in('status', ['open', 'accepted'])
+          .order('created_at', { ascending: false }).limit(100),
+        supabase.from('messages')
+          .select('id,sender_id,body,latitude,longitude,created_at')
+          .eq('is_broadcast', true)
+          .order('created_at', { ascending: false }).limit(100),
+      ]);
+      if (requestResult.error) throw requestResult.error;
+      if (messageResult.error) throw messageResult.error;
+      setFavorRequests(requestResult.data || []);
+      setBroadcasts(messageResult.data || []);
+    } catch (error) {
+      Alert.alert('Local requests load nahi hue', error?.message || 'Please try again.');
+    } finally {
+      setMilestone4Loading(false);
+    }
+  }
+
+  async function submitFavorRequest() {
+    const title = requestTitle.trim();
+    const latitude = Number(requestLat);
+    const longitude = Number(requestLon);
+    if (title.length < 3) {
+      Alert.alert('Request title likhein', 'Title kam se kam 3 characters ka hona chahiye.');
+      return;
+    }
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      Alert.alert('Location zaroori hai', 'GPS location enable karein ya valid latitude/longitude enter karein.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('favor_requests').insert({
+        requester_id: session.user.id,
+        title,
+        description: requestDescription.trim() || null,
+        category: requestCategory.trim() || 'general',
+        latitude, longitude,
+        location_latitude: latitude, location_longitude: longitude,
+        status: 'open',
+      });
+      if (error) throw error;
+      setRequestTitle('');
+      setRequestDescription('');
+      Alert.alert('Request broadcast ho gayi', 'Yeh request sirf 10 km radius ke eligible users ko dikhegi.');
+      await loadMilestone4();
+    } catch (error) {
+      Alert.alert('Request post nahi hui', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendLocalBroadcast() {
+    const body = broadcastText.trim();
+    const latitude = Number(requestLat);
+    const longitude = Number(requestLon);
+    if (!body) {
+      Alert.alert('Message likhein', 'Local broadcast message khali nahi ho sakta.');
+      return;
+    }
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      Alert.alert('Location zaroori hai', 'GPS enable karein ya valid latitude/longitude enter karein.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('messages').insert({
+        sender_id: session.user.id,
+        receiver_id: null,
+        body,
+        latitude,
+        longitude,
+        is_broadcast: true,
+      });
+      if (error) throw error;
+      setBroadcastText('');
+      Alert.alert('Local message bhej diya', 'Yeh message sirf 10 km ke andar ke users ko dikhega.');
+      await loadMilestone4();
+    } catch (error) {
+      Alert.alert('Message send nahi hua', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function acceptFavorRequest(requestId) {
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('accept_favor_request', { request_id: requestId });
+      if (error) throw error;
+      Alert.alert('Request accept ho gayi', 'Ab aap request complete mark kar sakte hain.');
+      await loadMilestone4();
+    } catch (error) {
+      Alert.alert('Accept nahi hua', error?.message || 'Request kisi aur ne accept kar li ho sakti hai.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function completeFavorRequest(requestId) {
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('complete_favor_request', { request_id: requestId });
+      if (error) throw error;
+      Alert.alert('Completed', 'Request ko completed mark kar diya gaya.');
+      await loadMilestone4();
+    } catch (error) {
+      Alert.alert('Status update nahi hua', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function enableLocation() {
     if (!session?.user?.id) return;
     setBusy(true);
@@ -203,8 +334,11 @@ export default function App() {
         .eq('id', session.user.id);
       if (error) throw error;
       setCoords({ latitude, longitude });
+      setRequestLat(String(latitude));
+      setRequestLon(String(longitude));
       setLocationText('Location enabled');
       await loadFeed({ latitude, longitude });
+      await loadMilestone4();
     } catch (error) {
       Alert.alert('Could not get location', error.message || 'Please try again.');
     } finally {
@@ -316,6 +450,71 @@ export default function App() {
                 <Text style={styles.footnote}>Publishing requires location permission. Posts are visible to signed-in users.</Text>
               </View>
 
+              <View style={styles.infoCard}>
+                <Text style={styles.eyebrow}>MILESTONE 4</Text>
+                <Text style={styles.infoTitle}>Mujhe Yeh Chahiye · Local help</Text>
+                <Text style={styles.infoText}>GPS se location auto-fill karein ya neeche latitude/longitude manually enter karein. Request aur broadcast dono 10 km ke andar hi visible honge.</Text>
+                <Text style={styles.label}>Location latitude</Text>
+                <TextInput value={requestLat} onChangeText={setRequestLat} placeholder="e.g. 25.5941"
+                  placeholderTextColor="#718096" keyboardType="decimal-pad" style={styles.input} />
+                <Text style={styles.label}>Location longitude</Text>
+                <TextInput value={requestLon} onChangeText={setRequestLon} placeholder="e.g. 85.1376"
+                  placeholderTextColor="#718096" keyboardType="decimal-pad" style={styles.input} />
+                <Text style={styles.label}>Request title</Text>
+                <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="Mujhe medicine / delivery / help chahiye"
+                  placeholderTextColor="#718096" style={styles.input} maxLength={120} />
+                <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Details likhein"
+                  placeholderTextColor="#718096" style={[styles.input, styles.multiline]} multiline />
+                <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category: delivery, help..."
+                  placeholderTextColor="#718096" style={styles.input} maxLength={40} />
+                <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
+                  {busy ? <ActivityIndicator color="#06101d" /> : <Text style={styles.primaryText}>Mujhe Yeh Chahiye · Request post karein</Text>}
+                </TouchableOpacity>
+                <View style={styles.divider} />
+                <Text style={styles.infoTitle}>Local broadcast message</Text>
+                <TextInput value={broadcastText} onChangeText={setBroadcastText} placeholder="Apne aas-paas ke logon ko message bhejein"
+                  placeholderTextColor="#718096" style={[styles.input, styles.multiline]} multiline maxLength={4000} />
+                <TouchableOpacity style={styles.secondaryButton} onPress={sendLocalBroadcast} disabled={busy}>
+                  <Text style={styles.secondaryText}>10 km area mein broadcast karein</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={loadMilestone4}>
+                  <Text style={styles.link}>Refresh local requests & messages</Text>
+                </TouchableOpacity>
+                {milestone4Loading ? <ActivityIndicator color="#69e3c1" style={{ margin: 10 }} /> : null}
+                <Text style={styles.infoTitle}>Nearby active requests</Text>
+                {favorRequests.length === 0 ? <Text style={styles.infoText}>Abhi koi nearby open ya accepted request nahi hai.</Text> : null}
+                {favorRequests.map(item => {
+                  const isMine = item.requester_id === session?.user?.id;
+                  const isAcceptedByMe = item.accepted_by === session?.user?.id;
+                  return (
+                    <View key={item.id} style={styles.postCard}>
+                      <Text style={styles.postCategory}>{(item.category || 'general').toUpperCase()} · {(item.status || 'open').toUpperCase()}</Text>
+                      <Text style={styles.postTitle}>{item.title}</Text>
+                      {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
+                      <Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()}</Text>
+                      {item.status === 'open' && !isMine ? (
+                        <TouchableOpacity style={styles.primaryButton} onPress={() => acceptFavorRequest(item.id)} disabled={busy}>
+                          <Text style={styles.primaryText}>Accept request</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {item.status === 'accepted' && (isMine || isAcceptedByMe) ? (
+                        <TouchableOpacity style={styles.secondaryButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}>
+                          <Text style={styles.secondaryText}>Mark completed</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  );
+                })}
+                <Text style={styles.infoTitle}>Nearby broadcasts</Text>
+                {broadcasts.length === 0 ? <Text style={styles.infoText}>Abhi koi local broadcast nahi hai.</Text> : null}
+                {broadcasts.map(message => (
+                  <View key={message.id} style={styles.postCard}>
+                    <Text style={styles.infoText}>{message.body}</Text>
+                    <Text style={styles.postDate}>{new Date(message.created_at).toLocaleString()}</Text>
+                  </View>
+                ))}
+              </View>
+
               <View style={styles.switchRow}>
                 <TouchableOpacity style={[styles.switchButton, viewMode === 'feed' && styles.switchActive]} onPress={() => setViewMode('feed')}>
                   <Text style={[styles.switchText, viewMode === 'feed' && styles.switchTextActive]}>Feed</Text>
@@ -412,6 +611,7 @@ const styles = StyleSheet.create({
   switchText: { color: '#a9b7c9', fontWeight: '700' },
   switchTextActive: { color: '#071522' },
   mapCard: { backgroundColor: '#0a1626', borderColor: '#263951', borderWidth: 1, borderRadius: 17, padding: 12, marginBottom: 14 },
+  divider: { height: 1, backgroundColor: '#263951', marginVertical: 16 },
   mapFrame: { height: 360, borderRadius: 13, overflow: 'hidden', marginTop: 12, backgroundColor: '#0b1728' },
   map: { flex: 1, backgroundColor: '#0b1728' },
   secondaryButton: { minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: '#40536a', alignItems: 'center', justifyContent: 'center', marginTop: 4 },
