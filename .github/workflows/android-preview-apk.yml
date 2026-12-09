@@ -1,10 +1,12 @@
-name: Karmic Android Preview APK
+name: Karmic Standalone Android APK
 
 on:
   push:
     branches: [main]
     paths:
       - "App.js"
+      - "app.json"
+      - "package.json"
       - ".github/workflows/android-preview-apk.yml"
   workflow_dispatch:
 
@@ -13,7 +15,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Karmic Debug APK (GitHub cloud)
+    name: Build Karmic Standalone Release APK (GitHub cloud)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -43,25 +45,34 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Validate Expo config and bundle
+      - name: Validate Expo config
         run: |
           npx expo config --type public --json > /tmp/expo-config.json
           node -e "JSON.parse(require('fs').readFileSync('/tmp/expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
-          npx expo export --platform android --output-dir /tmp/karmic-export
 
       - name: Generate native Android project
         run: npx expo prebuild --platform android --non-interactive
 
-      - name: Build installable debug APK
+      - name: Build standalone release APK with embedded JavaScript
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Upload APK artifact
+      - name: Verify JavaScript bundle is packaged inside APK
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK" ]; then echo "::error::Release APK was not generated"; exit 1; fi
+          if ! unzip -l "$APK" | grep -E 'assets/index\.android\.bundle$'; then
+            echo "::error::index.android.bundle is missing from the APK"
+            exit 1
+          fi
+          echo "Verified: index.android.bundle is embedded in the standalone APK"
+
+      - name: Upload standalone APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Karmic-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Karmic-Standalone-Release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
