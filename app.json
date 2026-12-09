@@ -21,6 +21,14 @@
         {
           "locationWhenInUsePermission": "Hyperlocal uses your location to show nearby community activity."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Hyperlocal lets you attach photos and videos to community posts.",
+          "cameraPermission": "Hyperlocal uses the camera only when you choose to capture media.",
+          "microphonePermission": "Hyperlocal uses microphone access only for video recording you choose."
+        }
       ]
     ]
   }
