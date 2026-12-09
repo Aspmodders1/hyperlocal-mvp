@@ -738,7 +738,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:'#0B0E14',paddingTop:Platform.OS==='android'?(StatusBar.currentHeight||24):0},
+  safe:{flex:1,backgroundColor:'#0B0E14'},
   flex:{flex:1},
   container:{flexGrow:1,paddingHorizontal:16,paddingTop:16,paddingBottom:18},
   panel:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:18},
