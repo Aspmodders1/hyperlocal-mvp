@@ -457,7 +457,7 @@ export default function App() {
         favor_request_id: request.id,
         rater_id: session.user.id,
         rated_user_id: ratedUserId,
-        rating: overall,
+        rating: Math.round(overall),
         body_language_rating: ratingDraft.bodyLanguage,
         style_rating: ratingDraft.style,
         reputation_rating: ratingDraft.reputation,
