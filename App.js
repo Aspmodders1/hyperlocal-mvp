@@ -75,6 +75,10 @@ export default function App() {
   const [profileReputation, setProfileReputation] = useState(null);
   const [ratingDraft, setRatingDraft] = useState({ bodyLanguage: 5, style: 5, reputation: 5 });
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
+  const [pendingRatings, setPendingRatings] = useState([]);
+  const [blockedUserIds, setBlockedUserIds] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationsVisible, setNotificationsVisible] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -86,6 +90,8 @@ export default function App() {
         ensureProfile(data.session.user);
         loadFeed();
         loadMilestone4();
+        loadNotifications();
+        loadBlockedUsers();
       }
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
@@ -93,7 +99,7 @@ export default function App() {
       setSession(nextSession);
       if (nextSession) {
         setScreen('home');
-        setTimeout(() => { ensureProfile(nextSession.user); loadFeed(); loadMilestone4(); }, 0);
+        setTimeout(() => { ensureProfile(nextSession.user); loadFeed(); loadMilestone4(); loadNotifications(); loadBlockedUsers(); }, 0);
       } else {
         setScreen('login');
       }
@@ -181,7 +187,7 @@ export default function App() {
         .limit(100);
       if (error) throw error;
       const profiles = await loadPublicReputations((data || []).map(post => post.user_id));
-      const visible = (data || []).map(post => ({
+      const visible = (data || []).filter(post => !blockedUserIds.includes(post.user_id)).map(post => ({
         ...post,
         profile: profiles[post.user_id] || null,
         distance: location ? distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) : null,
@@ -192,6 +198,57 @@ export default function App() {
     } finally {
       setFeedLoading(false);
     }
+  }
+
+  async function loadBlockedUsers() {
+    if (!session?.user?.id) return;
+    const { data, error } = await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', session.user.id);
+    if (!error) setBlockedUserIds((data || []).map(row => row.blocked_user_id));
+  }
+
+  async function loadNotifications() {
+    if (!session?.user?.id) return;
+    const { data, error } = await supabase.from('in_app_notifications')
+      .select('id,kind,title,body,request_id,created_at,read_at')
+      .order('created_at', { ascending: false }).limit(30);
+    if (!error) setNotifications(data || []);
+  }
+
+  async function markNotificationRead(notificationId) {
+    const { error } = await supabase.from('in_app_notifications')
+      .update({ read_at: new Date().toISOString() }).eq('id', notificationId);
+    if (!error) setNotifications(current => current.map(item => item.id === notificationId ? { ...item, read_at: new Date().toISOString() } : item));
+  }
+
+  async function reportUser(targetUserId, target = {}, reason = 'Inappropriate content or behaviour') {
+    if (!targetUserId || targetUserId === session?.user?.id) return;
+    const { error } = await supabase.from('user_reports').insert({
+      reporter_id: session.user.id, reported_user_id: targetUserId,
+      post_id: target.postId || null, request_id: target.requestId || null, reason,
+    });
+    if (error) Alert.alert('Report nahi hua', error.message);
+    else Alert.alert('Report sent', 'Report safety review ke liye submit ho gaya.');
+  }
+
+  function showReportOptions(targetUserId, target = {}) {
+    Alert.alert('Report', 'Is content ya user ko report karein?', [
+      { text: 'Spam', onPress: () => reportUser(targetUserId, target, 'Spam') },
+      { text: 'Abusive behaviour', onPress: () => reportUser(targetUserId, target, 'Abusive behaviour') },
+      { text: 'Unsafe or misleading', onPress: () => reportUser(targetUserId, target, 'Unsafe or misleading') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }
+
+  function blockUser(targetUserId) {
+    if (!targetUserId || targetUserId === session?.user?.id) return;
+    Alert.alert('Block member?', 'Is member ki posts aur requests aapko nahi dikhengi.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Block', style: 'destructive', onPress: async () => {
+        const { error } = await supabase.from('user_blocks').insert({ blocker_id: session.user.id, blocked_user_id: targetUserId });
+        if (error && error.code !== '23505') Alert.alert('Block nahi hua', error.message);
+        else { setBlockedUserIds(current => [...new Set([...current, targetUserId])]); loadFeed(); loadMilestone4(); }
+      } },
+    ]);
   }
 
   async function choosePostMedia() {
@@ -266,20 +323,27 @@ export default function App() {
     setMilestone4Loading(true);
     try {
       const requestResult = await supabase.from('favor_requests')
-        .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at')
-        .in('status', ['open', 'accepted', 'completed'])
+        .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at,requester_completed_at,helper_completed_at')
+        .in('status', ['open', 'accepted'])
         .order('created_at', { ascending: false }).limit(100);
       if (requestResult.error) throw requestResult.error;
       const requestProfiles = await loadPublicReputations((requestResult.data || []).flatMap(item => [item.requester_id, item.accepted_by]));
-      setFavorRequests((requestResult.data || []).map(item => ({
+      setFavorRequests((requestResult.data || []).filter(item => !blockedUserIds.includes(item.requester_id) && !blockedUserIds.includes(item.accepted_by)).map(item => ({
         ...item,
         requesterProfile: requestProfiles[item.requester_id] || null,
         helperProfile: requestProfiles[item.accepted_by] || null,
       })));
-      const ratingResult = await supabase.from('favor_ratings')
-        .select('favor_request_id').eq('rater_id', session.user.id);
+      const ratingResult = await supabase.from('favor_ratings').select('favor_request_id').eq('rater_id', session.user.id);
       if (ratingResult.error) throw ratingResult.error;
-      setRatedRequestIds((ratingResult.data || []).map(row => row.favor_request_id));
+      const ratedIds = (ratingResult.data || []).map(row => row.favor_request_id);
+      setRatedRequestIds(ratedIds);
+      const completedResult = await supabase.from('favor_requests')
+        .select('id,requester_id,accepted_by,title,description,created_at')
+        .eq('status', 'completed')
+        .or('requester_id.eq.' + session.user.id + ',accepted_by.eq.' + session.user.id)
+        .order('completed_at', { ascending: false }).limit(30);
+      if (completedResult.error) throw completedResult.error;
+      setPendingRatings((completedResult.data || []).filter(item => !ratedIds.includes(item.id)));
     } catch (error) {
       Alert.alert('Local requests load nahi hue', error?.message || 'Please try again.');
     } finally {
@@ -343,10 +407,12 @@ export default function App() {
   async function completeFavorRequest(requestId) {
     setBusy(true);
     try {
-      const { error } = await supabase.rpc('complete_favor_request', { request_id: requestId });
+      const { data, error } = await supabase.rpc('complete_favor_request', { request_id: requestId });
       if (error) throw error;
-      Alert.alert('Completed', 'Request ko completed mark kar diya gaya.');
+      const finalised = data?.status === 'completed';
+      Alert.alert(finalised ? 'Task completed' : 'Confirmation saved', finalised ? 'Dono taraf se completion confirm ho gaya. Ab aap rating de sakte hain.' : 'Aapki confirmation save ho gayi. Doosri taraf ki confirmation ka intezar hai.');
       await loadMilestone4();
+      await loadNotifications();
     } catch (error) {
       Alert.alert('Status update nahi hua', error?.message || 'Please try again.');
     } finally {
@@ -410,8 +476,8 @@ export default function App() {
   }
 
   async function submitFavorRating(request) {
-    if (request.requester_id !== session.user.id || !request.accepted_by) return;
-    const ratedUserId = request.accepted_by;
+    if (!request.accepted_by || (request.requester_id !== session.user.id && request.accepted_by !== session.user.id)) return;
+    const ratedUserId = request.requester_id === session.user.id ? request.accepted_by : request.requester_id;
     const overall = (ratingDraft.bodyLanguage + ratingDraft.style + ratingDraft.reputation) / 3;
     setBusy(true);
     try {
@@ -426,10 +492,12 @@ export default function App() {
       });
       if (error) throw error;
       setRatedRequestIds(current => [...current, request.id]);
+      setPendingRatings(current => current.filter(item => item.id !== request.id));
       const { data: updatedPartnerRating } = await supabase.rpc('get_user_reputation', { target_user_id: ratedUserId });
       setChatPartnerRating(updatedPartnerRating?.[0] || chatPartnerRating);
       await ensureProfile(session.user);
-      Alert.alert('Rating saved', 'Teeno ratings helper ki reputation profile me update ho gayi hain.');
+      Alert.alert('Rating saved', 'Teeno category ratings save ho gayi hain.');
+      await loadNotifications();
     } catch (error) {
       Alert.alert('Rating save nahi hui', error?.message || 'Please try again.');
     } finally {
@@ -560,6 +628,9 @@ export default function App() {
                 <TouchableOpacity style={styles.headerIcon} onPress={() => { setFeedTab('requests'); loadMilestone4(); }}>
                   <Text style={styles.headerIconText}>♧</Text>
                 </TouchableOpacity>
+                <TouchableOpacity style={styles.headerIcon} onPress={() => { setNotificationsVisible(true); loadNotifications(); }}>
+                  <Text style={styles.headerIconText}>♧{notifications.some(item => !item.read_at) ? ' •' : ''}</Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
                   <Text style={styles.headerIconText}>⌕</Text>
                 </TouchableOpacity>
@@ -596,6 +667,7 @@ export default function App() {
                           {post.media_type === 'image' && post.media_url ? <Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /> : null}
                           {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => Linking.openURL(post.media_url)}><Text style={styles.videoText}>▶ Play video</Text></TouchableOpacity> : null}
                           <Text style={styles.postDate}>{new Date(post.created_at).toLocaleDateString()} · {new Date(post.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
+                          {post.user_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(post.user_id, { postId: post.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(post.user_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
                         </View>
                       ))}
                     </>
@@ -618,28 +690,28 @@ export default function App() {
                               <Text style={styles.postDistance}>{km !== null ? km.toFixed(1) + ' km' : 'Nearby task'}</Text>
                             </View>
                             <View style={styles.scorePill}><Text style={styles.scoreText}>Body {Number(item.requesterProfile?.body_language_score || 0).toFixed(1)} · Style {Number(item.requesterProfile?.style_score || 0).toFixed(1)} · Reputation {Number(item.requesterProfile?.reputation_score || 0).toFixed(1)}</Text></View>
+                            <Text style={styles.badgeText}>{item.status === 'open' ? 'OPEN' : 'IN PROGRESS'}{item.status === 'accepted' ? ' · 10 km verified' : ''}</Text>
                             <Text style={styles.postTitle}>{item.title}</Text>
                             {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
                             <Text style={styles.postDate}>{new Date(item.created_at).toLocaleDateString()} · {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                             {canAccept ? <TouchableOpacity style={styles.acceptGlass} onPress={() => acceptFavorRequest(item.id)} disabled={busy}><Text style={styles.acceptText}>Accept</Text></TouchableOpacity> : null}
                             {item.status === 'open' && !isMine && !canAccept ? <View style={[styles.acceptGlass, styles.acceptDisabled]}><Text style={styles.acceptDisabledText}>Outside 10 km</Text></View> : null}
-                            {(item.status === 'accepted' || item.status === 'completed') && (isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => openChat(item)}><Text style={styles.secondaryText}>Open chat</Text></TouchableOpacity> : null}
-                            {item.status === 'accepted' && (isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}><Text style={styles.secondaryText}>Task complete</Text></TouchableOpacity> : null}
-                            {item.status === 'completed' && isMine && !ratedRequestIds.includes(item.id) ? (
-                              <View style={{ marginTop: 10 }}>
-                                {[{key:'bodyLanguage',label:'Body Language'},{key:'style',label:'Style'},{key:'reputation',label:'Reputation'}].map(category => (
-                                  <View key={category.key} style={{ marginTop: 7 }}>
-                                    <Text style={styles.label}>{category.label}</Text>
-                                    <View style={{ flexDirection:'row' }}>{[1,2,3,4,5].map(star => <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({...current,[category.key]:star}))} style={{padding:6}}><Text style={{color:star<=ratingDraft[category.key]?'#34D399':'#858A95',fontSize:24}}>★</Text></TouchableOpacity>)}</View>
-                                  </View>
-                                ))}
-                                <TouchableOpacity style={styles.acceptGlass} onPress={() => submitFavorRating(item)} disabled={busy}><Text style={styles.acceptText}>Submit rating</Text></TouchableOpacity>
-                              </View>
+                            {(isMine || isAcceptedByMe) ? <TouchableOpacity style={styles.glassButton} onPress={() => openChat(item)}><Text style={styles.secondaryText}>Open chat</Text></TouchableOpacity> : null}
+                            {(isMine || isAcceptedByMe) && item.status === 'accepted' ? (
+                              <>
+                                <Text style={styles.postDate}>Your confirmation: {isMine ? (item.requester_completed_at ? 'Done' : 'Pending') : (item.helper_completed_at ? 'Done' : 'Pending')}</Text>
+                                {((isMine && !item.requester_completed_at) || (isAcceptedByMe && !item.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}><Text style={styles.secondaryText}>Mark completed</Text></TouchableOpacity> : <Text style={styles.badgeText}>Waiting for other side to confirm</Text>}
+                              </>
                             ) : null}
-                            {item.status === 'completed' && isAcceptedByMe ? <Text style={styles.badgeText}>Task completed · rating pending from creator</Text> : null}
+                            {item.requester_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(item.requester_id, { requestId: item.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(item.requester_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
                           </View>
                         );
                       })}
+                      {pendingRatings.length ? <View style={styles.reputationPanel}><Text style={styles.modalTitle}>Ratings due</Text>{pendingRatings.map(task => {
+                        const ratedUserId = task.requester_id === session?.user?.id ? task.accepted_by : task.requester_id;
+                        const requestForRating = task;
+                        return <View key={task.id} style={{ marginTop:12 }}><Text style={styles.postTitle}>{task.title}</Text>{[{key:'bodyLanguage',label:'Body Language'},{key:'style',label:'Style'},{key:'reputation',label:'Reputation'}].map(category => <View key={category.key} style={{ marginTop:6 }}><Text style={styles.label}>{category.label}</Text><View style={{ flexDirection:'row' }}>{[1,2,3,4,5].map(star => <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({...current,[category.key]:star}))} style={{padding:5}}><Text style={{color:star<=ratingDraft[category.key]?'#34D399':'#858A95',fontSize:22}}>★</Text></TouchableOpacity>)}</View></View>)}<TouchableOpacity style={styles.acceptGlass} onPress={() => submitFavorRating(requestForRating)} disabled={busy}><Text style={styles.acceptText}>Submit rating</Text></TouchableOpacity></View>;
+                      })}</View> : null}
                     </>
                   )}
                 </>
@@ -723,6 +795,23 @@ export default function App() {
               </ScrollView>
             </View>
           </View>
+        </Modal>
+        <Modal visible={!!chatRequest} transparent animationType="slide" onRequestClose={() => setChatRequest(null)}>
+          <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
+            <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>KARMIC CHAT</Text><Text style={styles.modalTitle}>{chatRequest?.title || 'Task coordination'}</Text></View><TouchableOpacity onPress={() => setChatRequest(null)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
+            <ScrollView style={{ maxHeight:340 }} keyboardShouldPersistTaps="handled">
+              {chatMessages.map(message => <View key={message.id} style={[styles.chatBubble, message.sender_id === session?.user?.id && styles.chatBubbleMine]}><Text style={styles.infoText}>{message.body}</Text><Text style={styles.postDate}>{new Date(message.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text></View>)}
+              {!chatMessages.length ? <Text style={styles.postDate}>No messages yet. Start coordinating.</Text> : null}
+            </ScrollView>
+            <View style={{ flexDirection:'row', alignItems:'center', gap:8 }}><TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Write a message..." placeholderTextColor="#77808f" style={[styles.input,{flex:1,marginBottom:0}]} /><TouchableOpacity style={styles.acceptGlass} onPress={sendChatMessage} disabled={busy}><Text style={styles.acceptText}>Send</Text></TouchableOpacity></View>
+            {chatRequest?.status === 'accepted' ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : null}
+          </View></View>
+        </Modal>
+        <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
+          <View style={styles.modalBackdrop}><View style={styles.modalSheet}>
+            <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>UPDATES</Text><Text style={styles.modalTitle}>Notifications</Text></View><TouchableOpacity onPress={() => setNotificationsVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
+            <ScrollView style={{ maxHeight:420 }}>{notifications.map(item => <TouchableOpacity key={item.id} style={styles.notificationRow} onPress={() => markNotificationRead(item.id)}><View style={{flex:1}}><Text style={styles.postTitle}>{item.title}</Text><Text style={styles.infoText}>{item.body}</Text><Text style={styles.postDate}>{new Date(item.created_at).toLocaleString()}</Text></View>{!item.read_at ? <View style={styles.unreadDot} /> : null}</TouchableOpacity>)}{!notifications.length ? <Text style={styles.postDate}>No notifications yet.</Text> : null}</ScrollView>
+          </View></View>
         </Modal>
         <Modal visible={profileVisible} transparent animationType="slide" onRequestClose={() => setProfileVisible(false)}>
           <View style={styles.modalBackdrop}>
@@ -832,4 +921,8 @@ const styles = StyleSheet.create({
   reputationHeadline:{color:'#34D399',fontSize:20,fontWeight:'900'},
   profileBadge:{color:'#34D399',fontSize:11,letterSpacing:1.4,fontWeight:'900',marginTop:7},
   reputationLine:{color:'#C1CAD4',fontSize:12,lineHeight:18,marginTop:7},
+  chatBubble:{alignSelf:'flex-start',maxWidth:'88%',padding:11,marginBottom:8,borderRadius:14,backgroundColor:'rgba(255,255,255,0.07)',borderWidth:1,borderColor:'rgba(255,255,255,0.10)'},
+  chatBubbleMine:{alignSelf:'flex-end',backgroundColor:'rgba(52,211,153,0.12)',borderColor:'rgba(52,211,153,0.22)'},
+  notificationRow:{flexDirection:'row',alignItems:'center',paddingVertical:12,borderBottomWidth:1,borderBottomColor:'rgba(255,255,255,0.08)'},
+  unreadDot:{width:8,height:8,borderRadius:4,backgroundColor:'#34D399',marginLeft:12},
 });
