@@ -1,4 +1,4 @@
-name: Karmic Code Validation
+name: Karmic Android Preview APK
 
 on:
   workflow_dispatch:
@@ -9,9 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate Expo app (no APK build)
+  build-apk:
+    name: Build Karmic APK (EAS cloud)
     runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,10 +26,51 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Validate Expo app configuration
+      - name: Validate Expo configuration and Android bundle
         run: |
           npx expo config --type public --json > /tmp/expo-config.json
           node -e "JSON.parse(require('fs').readFileSync('/tmp/expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
+          npx expo export --platform android --output-dir /tmp/karmic-export
 
-      - name: Validate Android JavaScript bundle
-        run: npx expo export --platform android --output-dir /tmp/karmic-export
+      - name: Check Expo access token
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::GitHub Actions secret EXPO_TOKEN is missing. Add an Expo access token under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Initialize or link EAS project
+        run: npx --yes eas-cli@latest init --force --non-interactive
+
+      - name: Build Android APK on EAS
+        run: |
+          npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --wait --json > eas-build.json
+          node <<'NODE'
+          const fs = require('fs');
+          const parsed = JSON.parse(fs.readFileSync('eas-build.json', 'utf8'));
+          const builds = Array.isArray(parsed) ? parsed : (parsed.builds || [parsed]);
+          const build = builds.find(item => String(item.platform || '').toLowerCase() === 'android') || builds[0];
+          if (!build || !build.id) throw new Error('EAS did not return an Android build ID');
+          fs.writeFileSync('eas-build-id.txt', build.id);
+          console.log('EAS build ID:', build.id);
+          if (build.artifacts && build.artifacts.buildUrl) console.log('APK URL:', build.artifacts.buildUrl);
+          NODE
+
+      - name: Download completed APK
+        run: |
+          npx --yes eas-cli@latest build:download --build-id "$(cat eas-build-id.txt)" --non-interactive
+          APK_PATH="$(find . -type f -name '*.apk' -not -path './node_modules/*' | head -n 1)"
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::EAS build completed but no APK file was downloaded."
+            exit 1
+          fi
+          echo "path=$APK_PATH" >> "$GITHUB_OUTPUT"
+        id: apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Karmic-Android-APK
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
