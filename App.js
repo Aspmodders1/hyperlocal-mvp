@@ -707,15 +707,20 @@ function AppContent() {
       if (requestsTimer) clearTimeout(requestsTimer);
       requestsTimer = setTimeout(() => loadMilestone4(session.user.id), 350);
     };
-    const channel = supabase.channel('karmic-notifications-' + session.user.id)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => { loadNotifications(session.user.id); loadMilestone4(session.user.id); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'local_posts' }, refreshPosts)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'favor_requests' }, refreshRequests)
-      .subscribe();
+    let channel = null;
+    try {
+      channel = supabase.channel('karmic-notifications-' + session.user.id)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => { loadNotifications(session.user.id); loadMilestone4(session.user.id); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'local_posts' }, refreshPosts)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'favor_requests' }, refreshRequests)
+        .subscribe();
+    } catch (error) {
+      console.warn('[Karmic realtime setup]', error?.stack || error?.message || error);
+    }
     return () => {
       if (postsTimer) clearTimeout(postsTimer);
       if (requestsTimer) clearTimeout(requestsTimer);
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel).catch(error => console.warn('Realtime cleanup:', error?.message || error));
     };
   }, [session?.user?.id]);
 
@@ -724,22 +729,34 @@ function AppContent() {
     const requestId = chatRequest.id;
     loadChatMessages(requestId).catch(() => {});
     const refreshTaskStatus = async () => {
-      const { data } = await supabase.from('favor_requests')
-        .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,requester_completed_at,helper_completed_at,completed_at')
-        .eq('id', requestId).maybeSingle();
-      if (data) setChatRequest(current => current?.id === requestId ? { ...current, ...data } : current);
+      try {
+        const { data, error } = await supabase.from('favor_requests')
+          .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,requester_completed_at,helper_completed_at,completed_at')
+          .eq('id', requestId).maybeSingle();
+        if (error) throw error;
+        if (data) setChatRequest(current => current?.id === requestId ? { ...current, ...data } : current);
+      } catch (error) {
+        console.warn('[Karmic chat status refresh]', error?.stack || error?.message || error);
+      }
     };
-    const channel = supabase.channel('favor-chat-' + requestId)
-      .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'messages',
-        filter: 'favor_request_id=eq.' + requestId,
-      }, () => loadChatMessages(requestId).catch(() => {}))
-      .on('postgres_changes', {
-        event: 'UPDATE', schema: 'public', table: 'favor_requests',
-        filter: 'id=eq.' + requestId,
-      }, refreshTaskStatus)
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    let channel = null;
+    try {
+      channel = supabase.channel('favor-chat-' + requestId)
+        .on('postgres_changes', {
+          event: '*', schema: 'public', table: 'messages',
+          filter: 'favor_request_id=eq.' + requestId,
+        }, () => loadChatMessages(requestId).catch(error => console.warn('Chat realtime refresh:', error?.message || error)))
+        .on('postgres_changes', {
+          event: 'UPDATE', schema: 'public', table: 'favor_requests',
+          filter: 'id=eq.' + requestId,
+        }, refreshTaskStatus)
+        .subscribe();
+    } catch (error) {
+      console.warn('[Karmic chat realtime setup]', error?.stack || error?.message || error);
+    }
+    return () => {
+      if (channel) supabase.removeChannel(channel).catch(error => console.warn('Chat realtime cleanup:', error?.message || error));
+    };
   }, [chatRequest?.id]);
 
   async function enableLocation() {
