@@ -155,6 +155,13 @@ function AppContent() {
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
   const [profileReputation, setProfileReputation] = useState(null);
   const [profileName, setProfileName] = useState('');
+  const [profileBio, setProfileBio] = useState('');
+  const [profileArea, setProfileArea] = useState('');
+  const [profileSkills, setProfileSkills] = useState([]);
+  const [profileInterests, setProfileInterests] = useState([]);
+  const [profileBadges, setProfileBadges] = useState([]);
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [profileDraft, setProfileDraft] = useState({ displayName: '', bio: '', area: '', skills: '', interests: '', badges: '' });
   const [profileActivity, setProfileActivity] = useState({ completedCount: 0, recent: [] });
   const [ratingDraft, setRatingDraft] = useState({ bodyLanguage: 5, style: 5, reputation: 5 });
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
@@ -249,9 +256,14 @@ function AppContent() {
       }, { onConflict: 'id' });
       if (error) console.warn('Profile setup:', error.message);
       const { data: userProfile, error: profileError } = await supabase.from('users')
-        .select('display_name').eq('id', user.id).maybeSingle();
+        .select('display_name,bio,location_label,skills,interests,badges').eq('id', user.id).maybeSingle();
       if (profileError) console.warn('Profile read:', profileError.message);
       setProfileName(userProfile?.display_name || user.email?.split('@')[0] || 'Community member');
+      setProfileBio(userProfile?.bio || '');
+      setProfileArea(userProfile?.location_label || '');
+      setProfileSkills(Array.isArray(userProfile?.skills) ? userProfile.skills : []);
+      setProfileInterests(Array.isArray(userProfile?.interests) ? userProfile.interests : []);
+      setProfileBadges(Array.isArray(userProfile?.badges) ? userProfile.badges : []);
       const { data: reputationData, error: reputationError } = await supabase.rpc('get_user_reputation', { target_user_id: user.id });
       if (reputationError) console.warn('Profile reputation:', reputationError.message);
       setProfileReputation(reputationData?.[0] || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
@@ -259,6 +271,60 @@ function AppContent() {
       console.warn('[Karmic profile bootstrap]', error?.stack || error?.message || error);
       setProfileName(user.email?.split('@')[0] || 'Community member');
       setProfileReputation(current => current || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
+    }
+  }
+
+  function parseProfileTags(value) {
+    return [...new Set(String(value || '').split(',').map(item => item.trim()).filter(Boolean))].slice(0, 10);
+  }
+
+  function beginProfileEdit() {
+    setProfileDraft({
+      displayName: profileName || '',
+      bio: profileBio || '',
+      area: profileArea || '',
+      skills: profileSkills.join(', '),
+      interests: profileInterests.join(', '),
+      badges: profileBadges.join(', '),
+    });
+    setProfileEditing(true);
+  }
+
+  async function saveProfile() {
+    const displayName = String(profileDraft.displayName || '').trim();
+    if (displayName.length < 2 || displayName.length > 40) {
+      Alert.alert('Display name check karein', 'Naam 2 se 40 characters ke beech hona chahiye.');
+      return;
+    }
+    const bio = String(profileDraft.bio || '').trim().slice(0, 160);
+    const area = String(profileDraft.area || '').trim().slice(0, 60);
+    const skills = parseProfileTags(profileDraft.skills);
+    const interests = parseProfileTags(profileDraft.interests);
+    const badges = parseProfileTags(profileDraft.badges);
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('users').update({
+        display_name: displayName,
+        bio: bio || null,
+        location_label: area || null,
+        skills,
+        interests,
+        badges,
+        updated_at: new Date().toISOString(),
+      }).eq('id', session.user.id);
+      if (error) throw error;
+      setProfileName(displayName);
+      setProfileBio(bio);
+      setProfileArea(area);
+      setProfileSkills(skills);
+      setProfileInterests(interests);
+      setProfileBadges(badges);
+      setProfileEditing(false);
+      Alert.alert('Profile updated', 'Aapki profile save ho gayi hai.');
+    } catch (error) {
+      Alert.alert('Profile save nahi hui', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -890,7 +956,7 @@ function AppContent() {
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" backgroundColor="#0B0E14" translucent={false} />
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           {startupError ? (
             <View style={{ marginBottom: 12, padding: 13, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(52,211,153,0.35)' }}>
