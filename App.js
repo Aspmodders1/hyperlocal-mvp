@@ -533,8 +533,9 @@ function AppContent() {
         .in('status', ['open', 'accepted'])
         .order('created_at', { ascending: false }).limit(100);
       if (requestResult.error) throw requestResult.error;
-      const requestProfiles = await loadPublicReputations((requestResult.data || []).flatMap(item => [item.requester_id, item.accepted_by]));
-      setFavorRequests((requestResult.data || []).filter(item => !hiddenIds.includes(item.requester_id) && !hiddenIds.includes(item.accepted_by)).map(item => ({
+      const validRequests = (requestResult.data || []).filter(item => item && item.id);
+      const requestProfiles = await loadPublicReputations(validRequests.flatMap(item => [item.requester_id, item.accepted_by]));
+      setFavorRequests(validRequests.filter(item => !hiddenIds.includes(item.requester_id) && !hiddenIds.includes(item.accepted_by)).map(item => ({
         ...item,
         requesterProfile: requestProfiles[item.requester_id] || null,
         helperProfile: requestProfiles[item.accepted_by] || null,
@@ -549,7 +550,7 @@ function AppContent() {
         .or('requester_id.eq.' + activeUserId + ',accepted_by.eq.' + activeUserId)
         .order('completed_at', { ascending: false }).limit(30);
       if (completedResult.error) throw completedResult.error;
-      setPendingRatings((completedResult.data || []).filter(item => !ratedIds.includes(item.id)));
+      setPendingRatings((completedResult.data || []).filter(item => item && item.id && !ratedIds.includes(item.id)));
     } catch (error) {
       Alert.alert('Local requests load nahi hue', error?.message || 'Please try again.');
     } finally {
@@ -649,6 +650,10 @@ function AppContent() {
   }
 
   async function openChat(request) {
+    if (!request?.id || !request?.requester_id || !session?.user?.id) {
+      Alert.alert('Chat unavailable', 'Task details abhi load nahi hue. Dobara try karein.');
+      return;
+    }
     setChatRequest(request);
     setChatMessages([]);
     setChatLoading(true);
@@ -665,8 +670,8 @@ function AppContent() {
   async function sendChatMessage() {
     const body = chatDraft.trim();
     if (!body || !chatRequest) return;
-    const partnerId = chatRequest.requester_id === session.user.id
-      ? chatRequest.accepted_by : chatRequest.requester_id;
+    const partnerId = chatRequest?.requester_id === session?.user?.id
+      ? chatRequest?.accepted_by : chatRequest?.requester_id;
     const latitude = Number(chatRequest.latitude ?? chatRequest.location_latitude);
     const longitude = Number(chatRequest.longitude ?? chatRequest.location_longitude);
     if (!partnerId || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
@@ -695,7 +700,7 @@ function AppContent() {
   }
 
   async function submitFavorRating(request) {
-    if (!request.accepted_by || (request.requester_id !== session.user.id && request.accepted_by !== session.user.id)) return;
+    if (!request?.id || !request?.requester_id || !request?.accepted_by || !session?.user?.id || (request.requester_id !== session.user.id && request.accepted_by !== session.user.id)) return;
     const ratedUserId = request.requester_id === session.user.id ? request.accepted_by : request.requester_id;
     const overall = (ratingDraft.bodyLanguage + ratingDraft.style + ratingDraft.reputation) / 3;
     setBusy(true);
@@ -990,7 +995,7 @@ function AppContent() {
                       </ScrollView>
                       {milestone4Loading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
                       {!milestone4Loading && !filteredRequests.length ? <Text style={styles.emptyStateText}>{favorRequests.length ? 'No matching requests' : 'No requests yet'}</Text> : null}
-                      {filteredRequests.map(item => {
+                      {filteredRequests.filter(item => item && item.id).map(item => {
                         const isMine = item.requester_id === session?.user?.id;
                         const isAcceptedByMe = item.accepted_by === session?.user?.id;
                         const km = coords ? distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) : null;
@@ -1027,7 +1032,7 @@ function AppContent() {
                         );
                       })}
                       {!milestone4Loading && filteredRequests.length === 0 ? <Text style={styles.requestEmpty}>No matching requests.</Text> : null}
-                      {pendingRatings.length ? <View style={styles.reputationPanel}><Text style={styles.modalTitle}>Ratings due</Text>{pendingRatings.map(task => {
+                      {pendingRatings.length ? <View style={styles.reputationPanel}><Text style={styles.modalTitle}>Ratings due</Text>{pendingRatings.filter(task => task && task.id && task.requester_id).map(task => {
                         const ratedUserId = task.requester_id === session?.user?.id ? task.accepted_by : task.requester_id;
                         const requestForRating = task;
                         return <View key={task.id} style={{ marginTop:12 }}><Text style={styles.postTitle}>{task.title}</Text>{[{key:'bodyLanguage',label:'Body Language'},{key:'style',label:'Style'},{key:'reputation',label:'Reputation'}].map(category => <View key={category.key} style={{ marginTop:6 }}><Text style={styles.label}>{category.label}</Text><View style={{ flexDirection:'row' }}>{[1,2,3,4,5].map(star => <TouchableOpacity key={star} onPress={() => setRatingDraft(current => ({...current,[category.key]:star}))} style={{padding:5}}><Text style={{color:star<=ratingDraft[category.key]?'#34D399':'#858A95',fontSize:22}}>★</Text></TouchableOpacity>)}</View></View>)}<TouchableOpacity style={styles.acceptGlass} onPress={() => submitFavorRating(requestForRating)} disabled={busy}><Text style={styles.acceptText}>Submit rating</Text></TouchableOpacity></View>;
@@ -1160,7 +1165,7 @@ function AppContent() {
               <Text style={styles.chatStatusText}>
                 {chatRequest?.status === 'completed'
                   ? 'Completed'
-                  : ((chatRequest.requester_id === session?.user?.id && chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && chatRequest.helper_completed_at))
+                  : ((chatRequest?.requester_id === session?.user?.id && chatRequest?.requester_completed_at) || (chatRequest?.accepted_by === session?.user?.id && chatRequest?.helper_completed_at))
                     ? 'Your confirmation saved · Waiting for the other side'
                     : (chatRequest?.requester_completed_at || chatRequest?.helper_completed_at)
                       ? 'Partner confirmed · Your confirmation pending'
@@ -1171,11 +1176,11 @@ function AppContent() {
               {chatMessages.map(message => <View key={message.id} style={[styles.chatBubble, message.sender_id === session?.user?.id && styles.chatBubbleMine]}><Text style={styles.infoText}>{message.body}</Text><Text style={styles.postDate}>{new Date(message.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text></View>)}
               {chatLoading ? <ActivityIndicator color="#34D399" style={{ margin: 14 }} /> : !chatMessages.length ? <Text style={styles.emptyStateText}>No messages yet</Text> : null}
             </ScrollView>
-            {chatRequest?.status !== 'completed' ? <View style={styles.chatComposer}>
+            {!!chatRequest && chatRequest.status !== 'completed' ? <View style={styles.chatComposer}>
               <TextInput value={chatDraft} onChangeText={setChatDraft} placeholder="Write a message..." placeholderTextColor="#77808f" style={[styles.chatInput,{flex:1}]} />
               <TouchableOpacity style={styles.acceptGlass} onPress={sendChatMessage} disabled={busy || !chatDraft.trim()}><Text style={styles.acceptText}>Send</Text></TouchableOpacity>
             </View> : null}
-            {chatRequest?.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : null}
+            {!!chatRequest && chatRequest.status === 'accepted' && ((chatRequest.requester_id === session?.user?.id && !chatRequest.requester_completed_at) || (chatRequest.accepted_by === session?.user?.id && !chatRequest.helper_completed_at)) ? <TouchableOpacity style={styles.glassButton} onPress={() => completeFavorRequest(chatRequest.id)} disabled={busy}><Text style={styles.secondaryText}>Mark task completed</Text></TouchableOpacity> : null}
           </View></View>
         </Modal>
         <Modal visible={notificationsVisible} transparent animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
