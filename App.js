@@ -64,6 +64,12 @@ export default function App() {
   const [broadcastText, setBroadcastText] = useState('');
   const [broadcasts, setBroadcasts] = useState([]);
   const [milestone4Loading, setMilestone4Loading] = useState(false);
+  const [chatRequest, setChatRequest] = useState(null);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatPartnerRating, setChatPartnerRating] = useState(null);
+  const [ratingDraft, setRatingDraft] = useState(5);
+  const [ratedRequestIds, setRatedRequestIds] = useState([]);
 
   useEffect(() => {
     let mounted = true;
@@ -201,7 +207,7 @@ export default function App() {
       const [requestResult, messageResult] = await Promise.all([
         supabase.from('favor_requests')
           .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at')
-          .in('status', ['open', 'accepted'])
+          .in('status', ['open', 'accepted', 'completed'])
           .order('created_at', { ascending: false }).limit(100),
         supabase.from('messages')
           .select('id,sender_id,body,latitude,longitude,created_at')
@@ -212,6 +218,10 @@ export default function App() {
       if (messageResult.error) throw messageResult.error;
       setFavorRequests(requestResult.data || []);
       setBroadcasts(messageResult.data || []);
+      const ratingResult = await supabase.from('favor_ratings')
+        .select('favor_request_id').eq('rater_id', session.user.id);
+      if (ratingResult.error) throw ratingResult.error;
+      setRatedRequestIds((ratingResult.data || []).map(row => row.favor_request_id));
     } catch (error) {
       Alert.alert('Local requests load nahi hue', error?.message || 'Please try again.');
     } finally {
@@ -294,8 +304,10 @@ export default function App() {
     try {
       const { error } = await supabase.rpc('accept_favor_request', { request_id: requestId });
       if (error) throw error;
-      Alert.alert('Request accept ho gayi', 'Ab aap request complete mark kar sakte hain.');
+      const acceptedRequest = favorRequests.find(item => item.id === requestId);
       await loadMilestone4();
+      if (acceptedRequest) openChat({ ...acceptedRequest, status: 'accepted', accepted_by: session.user.id });
+      else Alert.alert('Request accept ho gayi', 'Chat ab request card par available hai.');
     } catch (error) {
       Alert.alert('Accept nahi hua', error?.message || 'Request kisi aur ne accept kar li ho sakti hai.');
     } finally {
@@ -316,6 +328,94 @@ export default function App() {
       setBusy(false);
     }
   }
+
+  async function loadChatMessages(requestId) {
+    const { data, error } = await supabase.from('messages')
+      .select('id,sender_id,receiver_id,body,created_at')
+      .eq('favor_request_id', requestId)
+      .eq('is_broadcast', false)
+      .order('created_at', { ascending: true })
+      .limit(200);
+    if (error) throw error;
+    setChatMessages(data || []);
+  }
+
+  async function openChat(request) {
+    setChatRequest(request);
+    setChatMessages([]);
+    const partnerId = request.requester_id === session.user.id ? request.accepted_by : request.requester_id;
+    if (partnerId) {
+      const { data, error } = await supabase.rpc('get_user_rating', { target_user_id: partnerId });
+      if (!error) setChatPartnerRating(data?.[0] || { average_rating: 0, rating_count: 0 });
+    }
+    try { await loadChatMessages(request.id); }
+    catch (error) { Alert.alert('Chat load nahi hua', error?.message || 'Please retry.'); }
+  }
+
+  async function sendChatMessage() {
+    const body = chatDraft.trim();
+    if (!body || !chatRequest) return;
+    const partnerId = chatRequest.requester_id === session.user.id
+      ? chatRequest.accepted_by : chatRequest.requester_id;
+    const latitude = Number(chatRequest.latitude ?? chatRequest.location_latitude);
+    const longitude = Number(chatRequest.longitude ?? chatRequest.location_longitude);
+    if (!partnerId || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      Alert.alert('Chat unavailable', 'Request participants ya location details missing hain.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('messages').insert({
+        favor_request_id: chatRequest.id,
+        sender_id: session.user.id,
+        receiver_id: partnerId,
+        body,
+        latitude,
+        longitude,
+        is_broadcast: false,
+      });
+      if (error) throw error;
+      setChatDraft('');
+      await loadChatMessages(chatRequest.id);
+    } catch (error) {
+      Alert.alert('Message send nahi hua', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitFavorRating(request) {
+    const ratedUserId = request.requester_id === session.user.id ? request.accepted_by : request.requester_id;
+    if (!ratedUserId) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('favor_ratings').insert({
+        favor_request_id: request.id,
+        rater_id: session.user.id,
+        rated_user_id: ratedUserId,
+        rating: ratingDraft,
+      });
+      if (error) throw error;
+      setRatedRequestIds(current => [...current, request.id]);
+      Alert.alert('Rating saved', 'Aapki ' + ratingDraft + '-star rating profile par count hogi.');
+    } catch (error) {
+      Alert.alert('Rating save nahi hui', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!chatRequest?.id) return undefined;
+    loadChatMessages(chatRequest.id).catch(() => {});
+    const channel = supabase.channel('favor-chat-' + chatRequest.id)
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'messages',
+        filter: 'favor_request_id=eq.' + chatRequest.id,
+      }, () => loadChatMessages(chatRequest.id).catch(() => {}))
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [chatRequest?.id]);
 
   async function enableLocation() {
     if (!session?.user?.id) return;
@@ -498,6 +598,29 @@ export default function App() {
                           <Text style={styles.primaryText}>Accept request</Text>
                         </TouchableOpacity>
                       ) : null}
+                      {(item.status === 'accepted' || item.status === 'completed') && (isMine || isAcceptedByMe) ? (
+                        <TouchableOpacity style={styles.secondaryButton} onPress={() => openChat(item)}>
+                          <Text style={styles.secondaryText}>Open 1-on-1 Chat</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {item.status === 'completed' && (isMine || isAcceptedByMe) && !ratedRequestIds.includes(item.id) ? (
+                        <View style={{ marginTop: 10 }}>
+                          <Text style={styles.infoText}>Doosre user ko rating dein:</Text>
+                          <View style={{ flexDirection: 'row', justifyContent: 'center', marginVertical: 8 }}>
+                            {[1,2,3,4,5].map(star => (
+                              <TouchableOpacity key={star} onPress={() => setRatingDraft(star)} style={{ padding: 7 }}>
+                                <Text style={{ color: star <= ratingDraft ? '#ffd166' : '#718096', fontSize: 26 }}>★</Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                          <TouchableOpacity style={styles.primaryButton} onPress={() => submitFavorRating(item)} disabled={busy}>
+                            <Text style={styles.primaryText}>Submit {ratingDraft}-star rating</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : null}
+                      {item.status === 'completed' && ratedRequestIds.includes(item.id) ? (
+                        <Text style={styles.infoText}>Aap is request ke liye rating de chuke hain.</Text>
+                      ) : null}
                       {item.status === 'accepted' && (isMine || isAcceptedByMe) ? (
                         <TouchableOpacity style={styles.secondaryButton} onPress={() => completeFavorRequest(item.id)} disabled={busy}>
                           <Text style={styles.secondaryText}>Mark completed</Text>
@@ -506,6 +629,34 @@ export default function App() {
                     </View>
                   );
                 })}
+                {chatRequest ? (
+                  <View style={styles.postCard}>
+                    <Text style={styles.infoTitle}>1-on-1 Chat · {chatRequest.title}</Text>
+                    <Text style={styles.infoText}>
+                      Profile rating: {Number(chatPartnerRating?.average_rating || 0).toFixed(2)} ★
+                      ({chatPartnerRating?.rating_count || 0} ratings)
+                    </Text>
+                    <View style={{ maxHeight: 260 }}>
+                      <ScrollView nestedScrollEnabled>
+                        {chatMessages.map(message => (
+                          <View key={message.id} style={{ alignSelf: message.sender_id === session.user.id ? 'flex-end' : 'flex-start', backgroundColor: '#13243a', borderRadius: 12, padding: 10, marginVertical: 4, maxWidth: '88%' }}>
+                            <Text style={styles.infoText}>{message.body}</Text>
+                            <Text style={styles.postDate}>{new Date(message.created_at).toLocaleTimeString()}</Text>
+                          </View>
+                        ))}
+                      </ScrollView>
+                    </View>
+                    <TextInput value={chatDraft} onChangeText={setChatDraft}
+                      placeholder="Private message likhein..." placeholderTextColor="#718096"
+                      style={styles.input} maxLength={4000} />
+                    <TouchableOpacity style={styles.primaryButton} onPress={sendChatMessage} disabled={busy}>
+                      <Text style={styles.primaryText}>Send private message</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => setChatRequest(null)}>
+                      <Text style={styles.link}>Chat band karein</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
                 <Text style={styles.infoTitle}>Nearby broadcasts</Text>
                 {broadcasts.length === 0 ? <Text style={styles.infoText}>Abhi koi local broadcast nahi hai.</Text> : null}
                 {broadcasts.map(message => (
