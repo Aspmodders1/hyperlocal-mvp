@@ -1,9 +1,10 @@
 import 'react-native-url-polyfill/auto';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, SafeAreaView,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
+import WebView from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { createClient, processLock } from '@supabase/supabase-js';
@@ -21,10 +22,27 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   },
 });
 
+const MAP_HTML = [
+  '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">',
+  '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">',
+  '<style>html,body,#map{height:100%;width:100%;margin:0;background:#0b1728}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#13243a;color:#f5f8ff}.leaflet-popup-content{font:14px Arial}.pin-title{font-weight:700;margin-bottom:4px}.pin-meta{color:#69e3c1;font-size:12px}.leaflet-control-attribution{font-size:9px}</style></head><body><div id="map"></div>',
+  '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>',
+  'const data=__MAP_DATA__;const map=L.map("map",{zoomControl:true}).setView([22.5,79],5);',
+  'L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);',
+  'const bounds=[];data.posts.forEach(function(p){if(typeof p.latitude!=="number"||typeof p.longitude!=="number")return;',
+  'const marker=L.marker([p.latitude,p.longitude]).addTo(map);',
+  'const title=String(p.title||"Community post").replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;"}[c]});',
+  'const category=String(p.category||"general").replace(/[&<>"]/g,"");',
+  'marker.bindPopup("<div class=\\"pin-title\\">"+title+"</div><div class=\\"pin-meta\\">"+category+" · Tap for details</div>");',
+  'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:"post",id:p.id}));});bounds.push([p.latitude,p.longitude]);});',
+  'if(data.coords){L.circleMarker([data.coords.latitude,data.coords.longitude],{radius:8,color:"#071522",weight:2,fillColor:"#69e3c1",fillOpacity:1}).addTo(map).bindPopup("Your location");bounds.push([data.coords.latitude,data.coords.longitude]);}',
+  'if(bounds.length){map.fitBounds(bounds,{padding:[28,28],maxZoom:14});}setTimeout(function(){map.invalidateSize();},250);',
+  '</script></body></html>'
+].join('');
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
   const [authMode, setAuthMode] = useState('signin');
   const [screen, setScreen] = useState('login');
@@ -36,6 +54,7 @@ export default function App() {
   const [postDescription, setPostDescription] = useState('');
   const [postCategory, setPostCategory] = useState('general');
   const [feedLoading, setFeedLoading] = useState(false);
+  const [viewMode, setViewMode] = useState('feed');
 
   useEffect(() => {
     let mounted = true;
@@ -53,7 +72,6 @@ export default function App() {
       setSession(nextSession);
       if (nextSession) {
         setScreen('home');
-        // Defer the profile request until after the auth callback completes.
         setTimeout(() => { ensureProfile(nextSession.user); loadFeed(); }, 0);
       } else {
         setScreen('login');
@@ -68,61 +86,10 @@ export default function App() {
   async function ensureProfile(user) {
     if (!user?.id) return;
     const { error } = await supabase.from('users').upsert({
-      id: user.id,
-      email: user.email || null,
+      id: user.id, email: user.email || null,
     }, { onConflict: 'id' });
-    if (error) {
-      console.warn('Profile setup:', error.message);
-      Alert.alert('Profile setup failed', error.message);
-    }
+    if (error) console.warn('Profile setup:', error.message);
   }
-
-  async function sendCode() {
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      Alert.alert('Email check karein', 'Sahi email address enter karein.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: cleanEmail,
-        options: { shouldCreateUser: true },
-      });
-      if (error) throw error;
-      setEmail(cleanEmail);
-      setOtp('');
-      setScreen('verify');
-      Alert.alert('Email check karein', 'Aapke inbox me login code bheja gaya hai.');
-    } catch (error) {
-      Alert.alert('Code nahi bheja gaya', error?.message || 'Internet connection check karke dobara try karein.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function verifyCode() {
-    const token = otp.trim();
-    if (!/^\d{6}$/.test(token)) {
-      Alert.alert('Code check karein', 'Email me mila hua 6-digit code enter karein.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const { error } = await supabase.auth.verifyOtp({
-        email: email.trim().toLowerCase(),
-        token,
-        type: 'email',
-      });
-      if (error) throw error;
-      // The auth-state listener switches to Home and creates the profile.
-    } catch (error) {
-      Alert.alert('Verification failed', error?.message || 'Code dobara check karein.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
 
   async function submitPasswordAuth() {
     const cleanEmail = email.trim().toLowerCase();
@@ -177,7 +144,7 @@ export default function App() {
       if (location) {
         visible = visible
           .map(post => ({ ...post, distance: distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) }))
-          .filter(post => post.distance <= 10)
+          .filter(post => Number.isFinite(post.distance) && post.distance <= 10)
           .sort((a, b) => a.distance - b.distance);
       }
       setPosts(visible);
@@ -201,18 +168,15 @@ export default function App() {
     setBusy(true);
     try {
       const { error } = await supabase.from('local_posts').insert({
-        user_id: session.user.id,
-        title,
+        user_id: session.user.id, title,
         description: postDescription.trim() || null,
-        category: postCategory,
-        latitude: coords.latitude,
-        longitude: coords.longitude,
-        status: 'active',
+        category: postCategory.trim() || 'general',
+        latitude: coords.latitude, longitude: coords.longitude, status: 'active',
       });
       if (error) throw error;
       setPostTitle('');
       setPostDescription('');
-      Alert.alert('Post published', 'Aapki post nearby feed me add ho gayi.');
+      Alert.alert('Post published', 'Aapki post nearby feed aur map par add ho gayi.');
       await loadFeed();
     } catch (error) {
       Alert.alert('Post publish nahi hui', error?.message || 'Please try again.');
@@ -228,12 +192,10 @@ export default function App() {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== 'granted') {
         setLocationText('Permission not granted');
-        Alert.alert('Location permission', 'You can enable location later from your phone settings.');
+        Alert.alert('Location permission', 'Aap baad me phone settings se location enable kar sakte hain.');
         return;
       }
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const latitude = position.coords.latitude;
       const longitude = position.coords.longitude;
       const { error } = await supabase.from('users')
@@ -241,7 +203,7 @@ export default function App() {
         .eq('id', session.user.id);
       if (error) throw error;
       setCoords({ latitude, longitude });
-      setLocationText('Location enabled and saved to your profile');
+      setLocationText('Location enabled');
       await loadFeed({ latitude, longitude });
     } catch (error) {
       Alert.alert('Could not get location', error.message || 'Please try again.');
@@ -250,16 +212,44 @@ export default function App() {
     }
   }
 
+  function handleMapMessage(event) {
+    try {
+      const message = JSON.parse(event.nativeEvent.data);
+      if (message.type !== 'post') return;
+      const post = posts.find(item => String(item.id) === String(message.id));
+      if (!post) return;
+      Alert.alert(
+        post.title || 'Community post',
+        (post.description ? post.description + '\n\n' : '') +
+        'Category: ' + (post.category || 'general') +
+        (typeof post.distance === 'number' ? '\nDistance: ' + post.distance.toFixed(1) + ' km' : '') +
+        '\nPosted: ' + new Date(post.created_at).toLocaleString()
+      );
+    } catch (error) {
+      console.warn('Map message error:', error.message);
+    }
+  }
+
+  const mapHtml = useMemo(() => {
+    const data = {
+      posts: posts.filter(post => Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)))
+        .map(post => ({ id: post.id, title: post.title, category: post.category, latitude: Number(post.latitude), longitude: Number(post.longitude) })),
+      coords,
+    };
+    const safeJson = JSON.stringify(data).replace(/</g, '\\u003c');
+    return MAP_HTML.replace('__MAP_DATA__', safeJson);
+  }, [posts, coords]);
+
   async function signOut() {
     setBusy(true);
     try {
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
-      setOtp('');
       setPassword('');
       setPosts([]);
       setCoords(null);
       setLocationText('Location not enabled');
+      setViewMode('feed');
     } catch (error) {
       Alert.alert('Sign out failed', error?.message || 'Please try again.');
     } finally {
@@ -270,17 +260,11 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" backgroundColor="#08111f" />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View style={styles.brandRow}>
             <View style={styles.logo}><Text style={styles.logoText}>H</Text></View>
-            <View>
-              <Text style={styles.brand}>Hyperlocal</Text>
-              <Text style={styles.tagline}>Your neighbourhood, together.</Text>
-            </View>
+            <View><Text style={styles.brand}>Hyperlocal</Text><Text style={styles.tagline}>Your neighbourhood, together.</Text></View>
           </View>
 
           {screen !== 'home' ? (
@@ -294,43 +278,18 @@ export default function App() {
                 autoCorrect={false} style={styles.input} />
               <Text style={styles.label}>Password (minimum 8 characters)</Text>
               <TextInput value={password} onChangeText={setPassword} placeholder="Enter password"
-                placeholderTextColor="#718096" secureTextEntry autoCapitalize="none"
-                style={styles.input} />
+                placeholderTextColor="#718096" secureTextEntry autoCapitalize="none" style={styles.input} />
               <TouchableOpacity style={styles.primaryButton} onPress={submitPasswordAuth} disabled={busy}>
-                {busy ? <ActivityIndicator color="#06101d" /> :
-                  <Text style={styles.primaryText}>{authMode === 'signup' ? 'Create account' : 'Login with password'}</Text>}
+                {busy ? <ActivityIndicator color="#06101d" /> : <Text style={styles.primaryText}>{authMode === 'signup' ? 'Create account' : 'Login with password'}</Text>}
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setAuthMode(authMode === 'signup' ? 'signin' : 'signup')}>
                 <Text style={styles.link}>{authMode === 'signup' ? 'Already have an account? Login' : 'New here? Create account'}</Text>
               </TouchableOpacity>
               <Text style={styles.footnote}>Secure email + password authentication by Supabase.</Text>
             </View>
-
-                <>
-                  <Text style={styles.label}>6-digit code</Text>
-                  <TextInput
-                    value={otp}
-                    onChangeText={setOtp}
-                    placeholder="123456"
-                    placeholderTextColor="#718096"
-                    keyboardType="number-pad"
-                    maxLength={8}
-                    style={styles.input}
-                    accessibilityLabel="Email verification code"
-                  />
-                  <TouchableOpacity style={styles.primaryButton} onPress={verifyCode} disabled={busy}>
-                    {busy ? <ActivityIndicator color="#06101d" /> : <Text style={styles.primaryText}>Verify and continue</Text>}
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => { setScreen('login'); setOtp(''); }}>
-                    <Text style={styles.link}>Change email address</Text>
-                  </TouchableOpacity>
-                </>
-              )}
-              <Text style={styles.footnote}>Email OTP sign-in · Secured by Supabase Auth</Text>
-            </View>
           ) : (
             <View style={styles.panel}>
-              <Text style={styles.eyebrow}>MILESTONE 2 · LOCAL FEED</Text>
+              <Text style={styles.eyebrow}>MILESTONE 2 + 3</Text>
               <Text style={styles.heading}>Nearby community</Text>
               <Text style={styles.subheading}>Signed in as {session?.user?.email || 'your account'}.</Text>
 
@@ -357,25 +316,52 @@ export default function App() {
                 <Text style={styles.footnote}>Publishing requires location permission. Posts are visible to signed-in users.</Text>
               </View>
 
-              <View style={styles.feedHeader}>
-                <Text style={styles.infoTitle}>Nearby posts {coords ? '· within 10 km' : '· latest'}</Text>
-                <TouchableOpacity onPress={loadFeed}><Text style={styles.link}>Refresh</Text></TouchableOpacity>
+              <View style={styles.switchRow}>
+                <TouchableOpacity style={[styles.switchButton, viewMode === 'feed' && styles.switchActive]} onPress={() => setViewMode('feed')}>
+                  <Text style={[styles.switchText, viewMode === 'feed' && styles.switchTextActive]}>Feed</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.switchButton, viewMode === 'map' && styles.switchActive]} onPress={() => setViewMode('map')}>
+                  <Text style={[styles.switchText, viewMode === 'map' && styles.switchTextActive]}>Map view</Text>
+                </TouchableOpacity>
               </View>
-              {feedLoading ? <ActivityIndicator color="#69e3c1" style={{ margin: 18 }} /> : null}
-              {!feedLoading && posts.length === 0 ? (
-                <Text style={styles.infoText}>Abhi koi post nahi hai. Pehli post aap share kar sakte hain.</Text>
-              ) : null}
-              {posts.map(post => (
-                <View key={post.id} style={styles.postCard}>
-                  <View style={styles.postMeta}>
-                    <Text style={styles.postCategory}>{(post.category || 'general').toUpperCase()}</Text>
-                    {typeof post.distance === 'number' ? <Text style={styles.postDistance}>{post.distance.toFixed(1)} km away</Text> : null}
+
+              {viewMode === 'map' ? (
+                <View style={styles.mapCard}>
+                  <Text style={styles.infoTitle}>Nearby posts on map</Text>
+                  <Text style={styles.infoText}>Pin par tap karein details dekhne ke liye. Map data OpenStreetMap se aata hai.</Text>
+                  <View style={styles.mapFrame}>
+                    <WebView
+                      originWhitelist={['*']}
+                      source={{ html: mapHtml }}
+                      javaScriptEnabled
+                      domStorageEnabled
+                      onMessage={handleMapMessage}
+                      style={styles.map}
+                    />
                   </View>
-                  <Text style={styles.postTitle}>{post.title}</Text>
-                  {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
-                  <Text style={styles.postDate}>{new Date(post.created_at).toLocaleString()}</Text>
+                  <Text style={styles.footnote}>© OpenStreetMap contributors · Free map tiles · Internet required</Text>
                 </View>
-              ))}
+              ) : (
+                <>
+                  <View style={styles.feedHeader}>
+                    <Text style={styles.infoTitle}>Nearby posts {coords ? '· within 10 km' : '· latest'}</Text>
+                    <TouchableOpacity onPress={() => loadFeed()}><Text style={styles.link}>Refresh</Text></TouchableOpacity>
+                  </View>
+                  {feedLoading ? <ActivityIndicator color="#69e3c1" style={{ margin: 18 }} /> : null}
+                  {!feedLoading && posts.length === 0 ? <Text style={styles.infoText}>Abhi koi post nahi hai. Pehli post aap share kar sakte hain.</Text> : null}
+                  {posts.map(post => (
+                    <View key={post.id} style={styles.postCard}>
+                      <View style={styles.postMeta}>
+                        <Text style={styles.postCategory}>{(post.category || 'general').toUpperCase()}</Text>
+                        {typeof post.distance === 'number' ? <Text style={styles.postDistance}>{post.distance.toFixed(1)} km away</Text> : null}
+                      </View>
+                      <Text style={styles.postTitle}>{post.title}</Text>
+                      {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
+                      <Text style={styles.postDate}>{new Date(post.created_at).toLocaleString()}</Text>
+                    </View>
+                  ))}
+                </>
+              )}
 
               <TouchableOpacity style={styles.secondaryButton} onPress={signOut} disabled={busy}>
                 <Text style={styles.secondaryText}>Sign out</Text>
@@ -420,6 +406,14 @@ const styles = StyleSheet.create({
   infoTitle: { color: '#f5f8ff', fontSize: 16, fontWeight: '800', marginBottom: 7 },
   infoText: { color: '#a9b7c9', fontSize: 13, lineHeight: 20 },
   coordinates: { color: '#69e3c1', fontSize: 12, marginTop: 8 },
+  switchRow: { flexDirection: 'row', backgroundColor: '#0a1626', borderRadius: 14, padding: 4, marginTop: 4, marginBottom: 14 },
+  switchButton: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  switchActive: { backgroundColor: '#69e3c1' },
+  switchText: { color: '#a9b7c9', fontWeight: '700' },
+  switchTextActive: { color: '#071522' },
+  mapCard: { backgroundColor: '#0a1626', borderColor: '#263951', borderWidth: 1, borderRadius: 17, padding: 12, marginBottom: 14 },
+  mapFrame: { height: 360, borderRadius: 13, overflow: 'hidden', marginTop: 12, backgroundColor: '#0b1728' },
+  map: { flex: 1, backgroundColor: '#0b1728' },
   secondaryButton: { minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: '#40536a', alignItems: 'center', justifyContent: 'center', marginTop: 4 },
   secondaryText: { color: '#dce6f2', fontWeight: '700' },
   footer: { color: '#667991', textAlign: 'center', fontSize: 11, marginTop: 22 },
