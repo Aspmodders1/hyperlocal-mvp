@@ -128,3 +128,11 @@ begin
     alter publication supabase_realtime add table public.messages;
   end if;
 end $$;
+
+-- Restrict existing Milestone 4 SECURITY DEFINER RPCs to signed-in users.
+revoke all on function public.accept_favor_request(uuid) from public, anon;
+revoke all on function public.complete_favor_request(uuid) from public, anon;
+revoke all on function public.is_user_within_10km(uuid, double precision, double precision) from public, anon;
+grant execute on function public.accept_favor_request(uuid) to authenticated;
+grant execute on function public.complete_favor_request(uuid) to authenticated;
+grant execute on function public.is_user_within_10km(uuid, double precision, double precision) to authenticated;
