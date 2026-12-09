@@ -39,8 +39,64 @@ const MAP_HTML = [
   '</script></body></html>'
 ].join('');
 
+class KarmicErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null, details: '' };
+    this.previousGlobalHandler = null;
+  }
+  componentDidMount() {
+    try {
+      const errorUtils = global.ErrorUtils;
+      if (errorUtils?.setGlobalHandler) {
+        this.previousGlobalHandler = errorUtils.getGlobalHandler?.() || null;
+        errorUtils.setGlobalHandler((error, isFatal) => {
+          const message = error?.message || String(error || 'Unknown JavaScript error');
+          const details = [error?.stack, isFatal ? 'Fatal JavaScript error' : 'JavaScript runtime error'].filter(Boolean).join('\n\n');
+          this.setState({ error: new Error(message), details });
+        });
+      }
+    } catch (error) {
+      console.warn('Karmic global error handler setup:', error?.message || error);
+    }
+  }
+  componentDidCatch(error, info) {
+    this.setState({ error, details: [error?.stack, info?.componentStack].filter(Boolean).join('\n\n') });
+  }
+  componentWillUnmount() {
+    try {
+      if (this.previousGlobalHandler && global.ErrorUtils?.setGlobalHandler) {
+        global.ErrorUtils.setGlobalHandler(this.previousGlobalHandler);
+      }
+    } catch (error) {
+      console.warn('Karmic global handler restore:', error?.message || error);
+    }
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <View style={{ flex: 1, backgroundColor: '#0B0E14', padding: 22, justifyContent: 'center' }}>
+          <Text style={{ color: '#34D399', fontSize: 12, fontWeight: '900', letterSpacing: 1.2 }}>KARMIC • SAFE ERROR SCREEN</Text>
+          <Text style={{ color: '#F5F7FA', fontSize: 22, fontWeight: '900', marginTop: 12 }}>App mein error aaya</Text>
+          <Text selectable style={{ color: '#D8E2E8', fontSize: 14, lineHeight: 21, marginTop: 10 }}>{this.state.error.message || 'Unknown error'}</Text>
+          <ScrollView style={{ maxHeight: 260, marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.06)' }}>
+            <Text selectable style={{ color: '#91A0AE', fontSize: 10, lineHeight: 15 }}>{this.state.details || 'No stack trace was provided by the runtime.'}</Text>
+          </ScrollView>
+          <Text style={{ color: '#34D399', fontSize: 11, marginTop: 14 }}>Aap is screen ka screenshot lekar exact error share kar sakte hain.</Text>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  return <KarmicErrorBoundary><AppContent /></KarmicErrorBoundary>;
+}
+
+function AppContent() {
   const [session, setSession] = useState(null);
+  const [startupError, setStartupError] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authMode, setAuthMode] = useState('signin');
@@ -86,44 +142,83 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (error) console.warn(error.message);
-      if (mounted && data.session) {
-        setSession(data.session);
+    let authSubscription = null;
+    const runSessionBootstrap = async () => {
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!mounted || !data?.session) return;
+        const activeSession = data.session;
+        setSession(activeSession);
         setScreen('home');
-        ensureProfile(data.session.user);
-        loadFeed(undefined, data.session.user.id);
-        loadMilestone4(data.session.user.id);
-        loadNotifications(data.session.user.id);
-        loadBlockedUsers(data.session.user.id);
+        await Promise.allSettled([
+          ensureProfile(activeSession.user),
+          loadFeed(undefined, activeSession.user.id),
+          loadMilestone4(activeSession.user.id),
+          loadNotifications(activeSession.user.id),
+          loadBlockedUsers(activeSession.user.id),
+        ]);
+      } catch (error) {
+        console.warn('[Karmic startup/session]', error?.stack || error?.message || error);
+        if (mounted) setStartupError(error?.message || String(error));
       }
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!mounted) return;
-      setSession(nextSession);
-      if (nextSession) {
-        setScreen('home');
-        setTimeout(() => { ensureProfile(nextSession.user); loadFeed(undefined, nextSession.user.id); loadMilestone4(nextSession.user.id); loadNotifications(nextSession.user.id); loadBlockedUsers(nextSession.user.id); }, 0);
-      } else {
-        setScreen('login');
-      }
-    });
+    };
+    runSessionBootstrap();
+
+    try {
+      const { data: listener, error } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+        if (!mounted) return;
+        setSession(nextSession);
+        if (nextSession) {
+          setScreen('home');
+          setTimeout(() => {
+            if (!mounted) return;
+            Promise.allSettled([
+              ensureProfile(nextSession.user),
+              loadFeed(undefined, nextSession.user.id),
+              loadMilestone4(nextSession.user.id),
+              loadNotifications(nextSession.user.id),
+              loadBlockedUsers(nextSession.user.id),
+            ]).catch(error => {
+              console.warn('[Karmic auth listener]', error?.stack || error?.message || error);
+              if (mounted) setStartupError(error?.message || String(error));
+            });
+          }, 0);
+        } else {
+          setScreen('login');
+        }
+      });
+      if (error) throw error;
+      authSubscription = listener?.subscription || null;
+    } catch (error) {
+      console.warn('[Karmic auth listener setup]', error?.stack || error?.message || error);
+      if (mounted) setStartupError(error?.message || String(error));
+    }
     return () => {
       mounted = false;
-      listener.subscription.unsubscribe();
+      try { authSubscription?.unsubscribe?.(); } catch (error) { console.warn('Auth unsubscribe:', error?.message); }
     };
   }, []);
 
   async function ensureProfile(user) {
     if (!user?.id) return;
-    const { error } = await supabase.from('users').upsert({
-      id: user.id, email: user.email || null,
-    }, { onConflict: 'id' });
-    if (error) console.warn('Profile setup:', error.message);
-    const { data: userProfile } = await supabase.from('users').select('display_name').eq('id', user.id).maybeSingle();
-    setProfileName(userProfile?.display_name || user.email?.split('@')[0] || 'Community member');
-    const { data: reputationData } = await supabase.rpc('get_user_reputation', { target_user_id: user.id });
-    setProfileReputation(reputationData?.[0] || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
+    try {
+      const { error } = await supabase.from('users').upsert({
+        id: user.id, email: user.email || null,
+      }, { onConflict: 'id' });
+      if (error) console.warn('Profile setup:', error.message);
+      const { data: userProfile, error: profileError } = await supabase.from('users')
+        .select('display_name').eq('id', user.id).maybeSingle();
+      if (profileError) console.warn('Profile read:', profileError.message);
+      setProfileName(userProfile?.display_name || user.email?.split('@')[0] || 'Community member');
+      const { data: reputationData, error: reputationError } = await supabase.rpc('get_user_reputation', { target_user_id: user.id });
+      if (reputationError) console.warn('Profile reputation:', reputationError.message);
+      setProfileReputation(reputationData?.[0] || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
+    } catch (error) {
+      console.warn('[Karmic profile bootstrap]', error?.stack || error?.message || error);
+      setProfileName(user.email?.split('@')[0] || 'Community member');
+      setProfileReputation(current => current || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
+    }
   }
 
   async function loadProfileSummary(userId = session?.user?.id) {
@@ -729,6 +824,16 @@ export default function App() {
       <StatusBar barStyle="light-content" backgroundColor="#0B0E14" translucent={false} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          {startupError ? (
+            <View style={{ marginBottom: 12, padding: 13, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(52,211,153,0.35)' }}>
+              <Text style={{ color: '#34D399', fontSize: 11, fontWeight: '900' }}>STARTUP WARNING • SAFE MODE</Text>
+              <Text selectable style={{ color: '#F5F7FA', fontSize: 12, lineHeight: 18, marginTop: 6 }}>{startupError}</Text>
+              <TouchableOpacity onPress={() => { setStartupError(null); supabase.auth.getSession().then(({ data, error }) => { if (error) throw error; if (data?.session) { setSession(data.session); setScreen('home'); return Promise.allSettled([ensureProfile(data.session.user), loadFeed(undefined, data.session.user.id), loadMilestone4(data.session.user.id), loadNotifications(data.session.user.id), loadBlockedUsers(data.session.user.id)]); } }).catch(error => setStartupError(error?.message || String(error))); }} style={{ marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: 'rgba(52,211,153,0.14)' }}>
+                <Text style={{ color: '#B9F5DC', fontSize: 11, fontWeight: '800' }}>Retry startup</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           {screen !== 'home' ? (
             <View style={styles.panel}>
               
