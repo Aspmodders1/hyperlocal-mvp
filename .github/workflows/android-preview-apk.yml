@@ -1,13 +1,7 @@
 name: Karmic Standalone Android APK
 
+# APK builds are intentionally manual-only. Source polish pushes must never build an APK.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "App.js"
-      - "app.json"
-      - "package.json"
-      - ".github/workflows/android-preview-apk.yml"
   workflow_dispatch:
 
 permissions:
@@ -20,18 +14,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Install Android platform and build tools
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
@@ -41,34 +32,28 @@ jobs:
           if [ -z "$SDKMANAGER" ]; then echo "::error::Android SDK manager not found"; exit 1; fi
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
-
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-
       - name: Validate Expo config
         run: |
           npx expo config --type public --json > /tmp/expo-config.json
           node -e "JSON.parse(require('fs').readFileSync('/tmp/expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
-
       - name: Generate native Android project
         run: npx expo prebuild --platform android --non-interactive
-
       - name: Build standalone release APK with embedded JavaScript
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-
       - name: Verify JavaScript bundle is packaged inside APK
         run: |
           APK="android/app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK" ]; then echo "::error::Release APK was not generated"; exit 1; fi
-          if ! unzip -l "$APK" | grep -E 'assets/index\.android\.bundle$'; then
+          if ! unzip -l "$APK" | grep -E 'assets/index\\.android\\.bundle$'; then
             echo "::error::index.android.bundle is missing from the APK"
             exit 1
           fi
           echo "Verified: index.android.bundle is embedded in the standalone APK"
-
       - name: Upload standalone APK artifact
         uses: actions/upload-artifact@v4
         with:
