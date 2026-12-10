@@ -2,10 +2,7 @@ name: Karmic Android APK After Validation
 
 # Build only after the main-branch source validation workflow has succeeded.
 on:
-  workflow_run:
-    workflows: ["Karmic Integration Validation"]
-    types: [completed]
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
