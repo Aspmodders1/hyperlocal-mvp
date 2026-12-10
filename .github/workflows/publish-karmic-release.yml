@@ -1,0 +1,54 @@
+name: Publish Karmic APK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Successful Android preview build run ID"
+        required: true
+        type: string
+      version:
+        description: "Karmic version to publish"
+        required: true
+        default: "1.0.1"
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    name: Publish APK as a public GitHub release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact from successful build
+        uses: actions/download-artifact@v4
+        with:
+          name: Karmic-Debug-Preview-NOT-For-Updates
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          path: release-assets
+
+      - name: Verify APK file
+        run: |
+          test -s release-assets/app-debug.apk
+          file release-assets/app-debug.apk
+          ls -lh release-assets/app-debug.apk
+
+      - name: Publish public APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          name: Karmic ${{ inputs.version }}
+          body: |
+            Karmic Android update.
+            - ASP member ID search and public profiles
+            - Trust requests with recipient approval
+            - Private chat after trust acceptance
+            - Profile post and photo gallery
+            - Existing Karmic community, wallet, news and safety features retained
+          files: release-assets/app-debug.apk
+          make_latest: true
+          fail_on_unmatched_files: true
