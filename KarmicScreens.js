@@ -63,15 +63,15 @@ export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,re
   </ScrollView>;
 }
 
-export function ChatScreen({requests=[],onOpenChat,loading=false}) {
+export function ChatScreen({requests=[],previews={},onOpenChat,loading=false}) {
   const active=requests.filter(x=>x && (x.status==='accepted'||x.status==='completed') && x.accepted_by);
   return <ScrollView contentContainerStyle={{paddingBottom:24}}>
     <Text style={{color:C.text,fontSize:24,fontWeight:'900'}}>Hyperlocal Chat</Text>
     <Text style={{color:C.muted,fontSize:12,marginTop:5,marginBottom:18}}>Coordinate favours, handovers & dual-side completion</Text>
     {loading?<ActivityIndicator color={C.gold}/>:active.length?active.map(item=><TouchableOpacity key={item.id} onPress={()=>onOpenChat(item)} style={[card,{flexDirection:'row',alignItems:'center'}]}>
       <View style={{width:52,height:52,borderRadius:28,backgroundColor:'#142B43',borderWidth:1,borderColor:'#7A6939',alignItems:'center',justifyContent:'center'}}><Text style={{color:C.gold,fontWeight:'900',fontSize:18}}>{(item.requesterProfile?.display_name||'K').charAt(0).toUpperCase()}</Text></View>
-      <View style={{flex:1,marginLeft:13}}><Text style={{color:C.text,fontWeight:'800',fontSize:15}}>{item.requesterProfile?.display_name||'Neighbour'}</Text><Text numberOfLines={1} style={{color:C.gold,fontSize:10,marginTop:4}}>Favour: {item.title}</Text><Text numberOfLines={1} style={{color:C.muted,fontSize:12,marginTop:5}}>Tap to open conversation</Text></View>
-      <Text style={{color:C.muted,fontSize:10}}>{new Date(item.updated_at||item.created_at).toLocaleDateString()}</Text>
+      <View style={{flex:1,marginLeft:13}}><Text style={{color:C.text,fontWeight:'800',fontSize:15}}>{item.requesterProfile?.display_name||'Neighbour'}</Text><Text numberOfLines={1} style={{color:C.gold,fontSize:10,marginTop:4}}>Favour: {item.title}</Text><Text numberOfLines={1} style={{color:C.muted,fontSize:12,marginTop:5}}>{previews[item.id]?.body || 'Tap to open conversation'}</Text></View>
+      <View style={{alignItems:'flex-end'}}><Text style={{color:C.muted,fontSize:10}}>{previews[item.id]?.created_at ? new Date(previews[item.id].created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : new Date(item.created_at).toLocaleDateString()}</Text>{previews[item.id]?.unread ? <View style={{marginTop:7,minWidth:20,height:20,borderRadius:10,backgroundColor:C.gold,alignItems:'center',justifyContent:'center',paddingHorizontal:5}}><Text style={{color:'#17130A',fontSize:10,fontWeight:'900'}}>{previews[item.id].unread}</Text></View>:null}</View>
     </TouchableOpacity>):<Text style={{color:C.muted,textAlign:'center',marginTop:35}}>Accepted favours ke chats yahan dikhenge.</Text>}
   </ScrollView>;
 }
