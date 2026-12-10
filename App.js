@@ -38,10 +38,15 @@ const MAP_HTML = [
   '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>',
   'const data=__MAP_DATA__;const map=L.map("map",{zoomControl:true,preferCanvas:true}).setView([22.5,79],5);',
   'L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"&copy; OpenStreetMap contributors"}).addTo(map);',
-  'const bounds=[];const renderer=L.canvas({padding:0.25});(data.items||[]).forEach(function(item){if(!Number.isFinite(item.lat)||!Number.isFinite(item.lng))return;',
-  'const isRequest=item.type==="request";const marker=L.circleMarker([item.lat,item.lng],{renderer:renderer,radius:7,color:"#0B0E14",weight:2,fillColor:isRequest?"#F5F7FA":"#34D399",fillOpacity:1}).addTo(map);',
+  'const bounds=[];const renderer=L.canvas({padding:0.25});',
+  'if(data.coords&&Number.isFinite(data.coords.latitude)&&Number.isFinite(data.coords.longitude)){',
+  'const center=[data.coords.latitude,data.coords.longitude];',
+  '[2000,5000,10000].forEach(function(radius){L.circle(center,{renderer:renderer,radius:radius,color:"#34D399",weight:1,opacity:0.45,fill:false,dashArray:"5 7"}).addTo(map);});',
+  'L.circleMarker(center,{renderer:renderer,radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map).bindTooltip("YOU",{permanent:true,direction:"top",className:"karmic-you"});bounds.push(center);}',
+  '(data.items||[]).forEach(function(item){if(!Number.isFinite(item.lat)||!Number.isFinite(item.lng))return;',
+  'const isRequest=item.type==="request";const marker=L.circleMarker([item.lat,item.lng],{renderer:renderer,radius:7,color:"#0B0E14",weight:2,fillColor:isRequest?"#F4C95D":"#34D399",fillOpacity:1}).addTo(map);',
+  'const label=(item.title|| (isRequest?"Open favour":"Community post"))+(isRequest&&item.reward>0?" · "+item.reward+" coins":"");marker.bindTooltip(label,{direction:"top"});',
   'marker.on("click",function(){window.ReactNativeWebView.postMessage(JSON.stringify({type:item.type,id:item.id}));});bounds.push([item.lat,item.lng]);});',
-  'if(data.coords&&Number.isFinite(data.coords.latitude)&&Number.isFinite(data.coords.longitude)){L.circleMarker([data.coords.latitude,data.coords.longitude],{renderer:renderer,radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map);bounds.push([data.coords.latitude,data.coords.longitude]);}',
   'if(bounds.length){map.fitBounds(bounds,{padding:[24,24],maxZoom:14});}else if(data.coords){map.setView([data.coords.latitude,data.coords.longitude],13);}',
   'setTimeout(function(){map.invalidateSize();},150);',
   '</script></body></html>'
@@ -331,6 +336,9 @@ function AppContent() {
     try {
       const { error } = await supabase.from('users').update({
         display_name: displayName,
+        handle: handle || null,
+        avatar_url: String(profileDraft.avatarUrl || '').trim() || null,
+        cover_url: String(profileDraft.coverUrl || '').trim() || null,
         bio: bio || null,
         location_label: area || null,
         skills,
@@ -340,6 +348,9 @@ function AppContent() {
       }).eq('id', session.user.id);
       if (error) throw error;
       setProfileName(displayName);
+      setProfileHandle(handle || 'karmic.member');
+      setProfileAvatarUrl(String(profileDraft.avatarUrl || '').trim() || null);
+      setProfileCoverUrl(String(profileDraft.coverUrl || '').trim() || null);
       setProfileBio(bio);
       setProfileArea(area);
       setProfileSkills(skills);
@@ -778,7 +789,7 @@ function AppContent() {
       const hiddenIds = (blockResult.data || []).map(row => row.blocked_user_id);
       setBlockedUserIds(hiddenIds);
       const requestResult = await supabase.from('favor_requests')
-        .select('id,requester_id,accepted_by,title,description,category,latitude,longitude,status,created_at,requester_completed_at,helper_completed_at')
+        .select('id,requester_id,accepted_by,title,description,category,tip_amount,latitude,longitude,status,created_at,requester_completed_at,helper_completed_at')
         .in('status', ['open', 'accepted'])
         .order('created_at', { ascending: false }).limit(100);
       if (requestResult.error) throw requestResult.error;
@@ -1105,9 +1116,9 @@ function AppContent() {
   const mapHtml = useMemo(() => {
     const isNearby = item => !!coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= radarZone;
     const postPins = posts.filter(post => post.latitude != null && post.longitude != null && Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)) && isNearby(post))
-      .map(post => ({ type: 'post', id: post.id, lat: Number(post.latitude), lng: Number(post.longitude) }));
+      .map(post => ({ type: 'post', id: post.id, title: post.title, lat: Number(post.latitude), lng: Number(post.longitude) }));
     const requestPins = favorRequests.filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && isNearby(item))
-      .map(item => ({ type: 'request', id: item.id, lat: Number(item.latitude), lng: Number(item.longitude) }));
+      .map(item => ({ type: 'request', id: item.id, title: item.title, reward: Number(item.tip_amount || 0), lat: Number(item.latitude), lng: Number(item.longitude) }));
     const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords }).replace(/</g, '\\u003c');
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
   }, [posts, favorRequests, coords, radarZone]);
@@ -1250,8 +1261,8 @@ function AppContent() {
                           <View style={styles.postActionRow}>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostLike(post)}><Text style={[styles.postActionText, post.likedByMe && styles.postActionActive]}>{post.likedByMe ? '♥ Liked' : '♡ Like'} · {post.likesCount || 0}</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => sharePost(post)}><Text style={styles.postActionText}>↗ Share · {post.sharesCount || 0}</Text></TouchableOpacity>
-                            <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostBookmark(post)}><Text style={styles.postActionText}>{bookmarkedPostIds.includes(post.id) ? '▣ Saved' : '♧ Save'}</Text></TouchableOpacity>
                             {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◉ Tip • 50</Text></TouchableOpacity> : null}
+                            <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostBookmark(post)}><Text style={styles.postActionText}>{bookmarkedPostIds.includes(post.id) ? '▣ Saved' : '♧ Save'}</Text></TouchableOpacity>
                           </View>
                           {post.user_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(post.user_id, { postId: post.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(post.user_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
                         </View>
@@ -1336,6 +1347,7 @@ function AppContent() {
                         <TouchableOpacity onPress={() => setSelectedMapPin(null)} style={styles.mapPreviewClose}><Text style={styles.mapPreviewCloseText}>×</Text></TouchableOpacity>
                       </View>
                       <Text style={styles.mapPreviewTitle}>{selectedMapItem.title || (selectedMapPin.type === 'request' ? 'Local request' : 'Community post')}</Text>
+                      {selectedMapPin.type === 'request' ? <Text style={{color:'#F4C95D',fontSize:11,fontWeight:'900',marginTop:6}}>◉ Reward · {Number(selectedMapItem.tip_amount || 0).toLocaleString('en-IN')} coins</Text> : null}
                       {selectedMapItem.description ? <Text style={styles.mapPreviewDescription} numberOfLines={2}>{selectedMapItem.description}</Text> : null}
                       <View style={styles.mapReputationRow}>
                         <Text style={styles.mapReputationChip}>Body Language {Number(selectedMapProfile?.body_language_score || 0).toFixed(1)}</Text>
