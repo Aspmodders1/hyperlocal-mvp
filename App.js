@@ -471,6 +471,10 @@ function AppContent() {
         Alert.alert('Connected', 'Trust accept ho chuka hai. Ab Chat button use kar sakte hain.');
         return;
       }
+      if (existing?.status === 'rejected') {
+        Alert.alert('Trust request declined', 'Is member ne pehle request decline ki thi.');
+        return;
+      }
       if (existing?.status === 'pending') {
         setTrustRequestId(existing.id);
         setTrustRequestStatus(existing.sender_id === session.user.id ? 'sent_pending' : 'received_pending');
@@ -819,6 +823,7 @@ function AppContent() {
       let likes = [];
       let shares = [];
       let trustPoints = [];
+      let outgoingTrustRequests = [];
       if (postIds.length) {
         const [likesResult, sharesResult, trustResult] = await Promise.all([
           supabase.from('local_post_likes').select('post_id,user_id').in('post_id', postIds),
@@ -831,6 +836,13 @@ function AppContent() {
         likes = likesResult.data || [];
         shares = sharesResult.data || [];
         trustPoints = trustResult.data || [];
+        if (userId) {
+          const { data: requests, error: requestsError } = await supabase.from('user_trust_requests')
+            .select('recipient_id,status').eq('sender_id', userId)
+            .in('recipient_id', [...new Set((data || []).map(post => post.user_id))]);
+          if (requestsError) throw requestsError;
+          outgoingTrustRequests = requests || [];
+        }
       }
       const shareCounts = shares.reduce((counts, row) => {
         counts[row.post_id] = (counts[row.post_id] || 0) + 1;
@@ -839,6 +851,7 @@ function AppContent() {
       const likedPostIds = new Set(likes.filter(row => row.user_id === userId).map(row => row.post_id));
       const trustedUserIds = new Set(trustPoints.filter(row => row.giver_id === userId).map(row => row.receiver_id));
       const trustCounts = trustPoints.reduce((counts, row) => { counts[row.receiver_id] = (counts[row.receiver_id] || 0) + 1; return counts; }, {});
+      const trustRequestStatusMap = Object.fromEntries(outgoingTrustRequests.map(row => [row.recipient_id, row.status]));
       const likeCounts = likes.reduce((counts, row) => {
         counts[row.post_id] = (counts[row.post_id] || 0) + 1;
         return counts;
@@ -855,6 +868,7 @@ function AppContent() {
         sharesCount: shareCounts[post.id] || 0,
         trustCount: trustCounts[post.user_id] || 0,
         trustedByMe: trustedUserIds.has(post.user_id),
+        trustRequestStatus: trustRequestStatusMap[post.user_id] || null,
         distance: location ? distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) : null,
       }));
       setPosts(visible);
@@ -1703,7 +1717,7 @@ function AppContent() {
                           <View style={styles.postActionRow}>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostLike(post)}><Text style={[styles.postActionText, post.likedByMe && styles.postActionActive]}>{post.likedByMe ? '♥ Liked' : '♡ Like'} · {post.likesCount || 0}</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => sharePost(post)}><Text style={styles.postActionText}>↗ Share · {post.sharesCount || 0}</Text></TouchableOpacity>
-                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => toggleTrustPoint(post.user_id)}><Text style={[styles.postActionText,post.trustedByMe&&styles.postActionActive]}>{post.trustedByMe?'✓ Trusted':'✦ Give Trust'} · {post.trustCount||0}</Text></TouchableOpacity> : null}
+                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => toggleTrustPoint(post.user_id)}><Text style={[styles.postActionText,post.trustedByMe&&styles.postActionActive]}>{post.trustedByMe?'✓ Trusted':post.trustRequestStatus==='pending'?'⌛ Requested':post.trustRequestStatus==='rejected'?'Trust declined':'✦ Give Trust'} · {post.trustCount||0}</Text></TouchableOpacity> : null}
                             {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◉ Tip • 50</Text></TouchableOpacity> : null}
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostBookmark(post)}><Text style={styles.postActionText}>{bookmarkedPostIds.includes(post.id) ? '▣ Saved' : '♧ Save'}</Text></TouchableOpacity>
                           </View>
