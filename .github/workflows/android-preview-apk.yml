@@ -56,7 +56,7 @@ jobs:
           if marker not in s:
               raise SystemExit("React Native Gradle configuration block not found")
           if "debuggableVariants = []" not in s:
-              s = s.replace(marker, marker + "\\n    // Force Metro JS bundling into the installable debug APK.\\n    debuggableVariants = []", 1)
+              s = s.replace(marker, marker + """\n    // Force Metro JS bundling into the installable debug APK.\n    debuggableVariants = []""", 1)
           p.write_text(s)
           print("Configured React Native to bundle JavaScript for debug")
           PY
