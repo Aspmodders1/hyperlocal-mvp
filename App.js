@@ -162,6 +162,7 @@ function AppContent() {
   const [milestone4Loading, setMilestone4Loading] = useState(false);
   const [chatRequest, setChatRequest] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
+  const [chatPreviews, setChatPreviews] = useState({});
   const [chatDraft, setChatDraft] = useState('');
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
   const [profileReputation, setProfileReputation] = useState(null);
@@ -773,6 +774,21 @@ function AppContent() {
         .order('created_at', { ascending: false }).limit(100);
       if (requestResult.error) throw requestResult.error;
       const validRequests = (requestResult.data || []).filter(item => item && item.id);
+      const conversationIds = validRequests.filter(item => item.accepted_by).map(item => item.id);
+      if (conversationIds.length) {
+        const { data: recentMessages, error: previewError } = await supabase.from('messages')
+          .select('favor_request_id,body,created_at,sender_id,receiver_id,read_at')
+          .in('favor_request_id', conversationIds).eq('is_broadcast', false)
+          .order('created_at', { ascending: false }).limit(300);
+        if (previewError) throw previewError;
+        const previews = {};
+        (recentMessages || []).forEach(message => {
+          const key = message.favor_request_id;
+          if (!previews[key]) previews[key] = { body: message.body, created_at: message.created_at, unread: 0 };
+          if (message.receiver_id === activeUserId && !message.read_at) previews[key].unread += 1;
+        });
+        setChatPreviews(previews);
+      } else setChatPreviews({});
       const requestProfiles = await loadPublicReputations(validRequests.flatMap(item => [item.requester_id, item.accepted_by]));
       setFavorRequests(validRequests.filter(item => !hiddenIds.includes(item.requester_id) && !hiddenIds.includes(item.accepted_by)).map(item => ({
         ...item,
@@ -1329,7 +1345,7 @@ function AppContent() {
                   ) : <Text style={styles.mapHint}>{!coords ? 'Enable location to see nearby posts and requests' : feedLoading || milestone4Loading ? 'Loading nearby pins…' : nearbyMapItemCount ? 'Tap a pin to preview details' : 'No nearby posts or requests yet'}</Text>}
                 </View>
               ) : viewMode === 'chat' ? (
-                <ChatScreen requests={favorRequests} onOpenChat={openChat} loading={chatLoading || milestone4Loading} />
+                <ChatScreen requests={favorRequests} previews={chatPreviews} onOpenChat={openChat} loading={chatLoading || milestone4Loading} />
               ) : viewMode === 'alerts' ? (
                 <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
               ) : (
