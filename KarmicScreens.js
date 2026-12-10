@@ -12,7 +12,7 @@ function Tag({children, gold=false}) { return <View style={[pill,{marginRight:7,
 function Heading({children, right}) { return <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:12}}><Text style={{color:C.text,fontSize:17,fontWeight:'800'}}>{children}</Text>{right}</View>; }
 function Action({label,onPress,primary=false}) { return <TouchableOpacity onPress={onPress} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:12,borderRadius:14,backgroundColor:primary?C.gold:'#0B1424',borderWidth:1,borderColor:primary?C.gold:C.border}}><Text style={{color:primary?'#17130A':C.text,fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>; }
 
-export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,reputation,walletBalance,monthlyCoinsRemaining,skills=[],interests=[],badges=[],completedCount=0,posts=[],requests=[],savedPosts=[],tab='posts',onTab,onEdit,onWallet,onSignOut,onLike,onShare,onTip,onBookmark,loading=false}) {
+export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,reputation,walletBalance,monthlyCoinsRemaining,skills=[],interests=[],badges=[],completedCount=0,posts=[],requests=[],savedPosts=[],tab='posts',onTab,onEdit,onWallet,onSignOut,onLike,onShare,onTip,onBookmark,onOpenMedia,loading=false}) {
   const selected = tab==='requests'?requests:tab==='saved'?savedPosts:posts;
   const score = n => Number(n||0).toFixed(1);
   return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:28}}>
@@ -57,21 +57,35 @@ export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,re
       <Text style={{color:C.gold,fontSize:10,marginTop:5}}>{item.category||'Community'}  •  {typeof item.distance==='number'?item.distance.toFixed(1)+' km':'Nearby'}</Text>
       <Text style={{color:C.text,fontSize:16,fontWeight:'700',marginTop:12}}>{item.title}</Text>
       {!!item.description&&<Text style={{color:'#CAD5E2',fontSize:13,lineHeight:20,marginTop:7}}>{item.description}</Text>}
+      {item.media_type==='image' && item.media_url ? <TouchableOpacity onPress={()=>onOpenMedia?.(item)}><Image source={{uri:item.media_url}} style={{width:'100%',height:190,borderRadius:15,marginTop:11,backgroundColor:'#030A16'}} resizeMode="cover"/><Text style={{color:C.muted,fontSize:9,textAlign:'right',marginTop:4}}>Tap to expand</Text></TouchableOpacity> : null}
+      {item.media_type==='video' && item.media_url ? <TouchableOpacity onPress={()=>onOpenMedia?.(item)} style={{height:150,borderRadius:15,marginTop:11,backgroundColor:'#030A16',alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.border}}><Text style={{color:C.gold,fontWeight:'800'}}>▶ Open full-screen video</Text></TouchableOpacity> : null}
       <View style={{flexDirection:'row',gap:7,marginTop:13}}><Action label={'♡ '+(item.likesCount||0)} onPress={()=>onLike?.(item)}/><Action label={'↗ '+(item.sharesCount||0)} onPress={()=>onShare?.(item)}/><Action label="◉ Tip" onPress={()=>onTip?.(item)} primary/><Action label="♧" onPress={()=>onBookmark?.(item)}/></View>
     </View>)}
     <TouchableOpacity onPress={onSignOut} style={{padding:14,alignItems:'center'}}><Text style={{color:C.muted,fontWeight:'700'}}>Sign out</Text></TouchableOpacity>
   </ScrollView>;
 }
 
-export function ChatScreen({requests=[],previews={},onOpenChat,loading=false}) {
+function relativeTime(value) {
+  if (!value) return '';
+  const diff=Math.max(0,Date.now()-new Date(value).getTime());
+  const minutes=Math.floor(diff/60000);
+  if(minutes<1) return 'now';
+  if(minutes<60) return minutes+'m ago';
+  const hours=Math.floor(minutes/60);
+  if(hours<24) return hours+'h ago';
+  const days=Math.floor(hours/24);
+  return days===1?'Yesterday':days+'d ago';
+}
+
+export function ChatScreen({requests=[],previews={},currentUserId,onOpenChat,loading=false}) {
   const active=requests.filter(x=>x && (x.status==='accepted'||x.status==='completed') && x.accepted_by);
   return <ScrollView contentContainerStyle={{paddingBottom:24}}>
     <Text style={{color:C.text,fontSize:24,fontWeight:'900'}}>Hyperlocal Chat</Text>
     <Text style={{color:C.muted,fontSize:12,marginTop:5,marginBottom:18}}>Coordinate favours, handovers & dual-side completion</Text>
     {loading?<ActivityIndicator color={C.gold}/>:active.length?active.map(item=><TouchableOpacity key={item.id} onPress={()=>onOpenChat(item)} style={[card,{flexDirection:'row',alignItems:'center'}]}>
-      <View style={{width:52,height:52,borderRadius:28,backgroundColor:'#142B43',borderWidth:1,borderColor:'#7A6939',alignItems:'center',justifyContent:'center'}}><Text style={{color:C.gold,fontWeight:'900',fontSize:18}}>{(item.requesterProfile?.display_name||'K').charAt(0).toUpperCase()}</Text></View>
-      <View style={{flex:1,marginLeft:13}}><Text style={{color:C.text,fontWeight:'800',fontSize:15}}>{item.requesterProfile?.display_name||'Neighbour'}</Text><Text numberOfLines={1} style={{color:C.gold,fontSize:10,marginTop:4}}>Favour: {item.title}</Text><Text numberOfLines={1} style={{color:C.muted,fontSize:12,marginTop:5}}>{previews[item.id]?.body || 'Tap to open conversation'}</Text></View>
-      <View style={{alignItems:'flex-end'}}><Text style={{color:C.muted,fontSize:10}}>{previews[item.id]?.created_at ? new Date(previews[item.id].created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : new Date(item.created_at).toLocaleDateString()}</Text>{previews[item.id]?.unread ? <View style={{marginTop:7,minWidth:20,height:20,borderRadius:10,backgroundColor:C.gold,alignItems:'center',justifyContent:'center',paddingHorizontal:5}}><Text style={{color:'#17130A',fontSize:10,fontWeight:'900'}}>{previews[item.id].unread}</Text></View>:null}</View>
+      <View style={{width:52,height:52,borderRadius:28,backgroundColor:'#142B43',borderWidth:1,borderColor:'#7A6939',alignItems:'center',justifyContent:'center'}}><Text style={{color:C.gold,fontWeight:'900',fontSize:18}}>{((item.requester_id===currentUserId?item.helperProfile?.display_name:item.requesterProfile?.display_name)||'K').charAt(0).toUpperCase()}</Text></View>
+      <View style={{flex:1,marginLeft:13}}><Text style={{color:C.text,fontWeight:'800',fontSize:15}}>{item.requester_id===currentUserId?(item.helperProfile?.display_name||'Neighbour'):(item.requesterProfile?.display_name||'Neighbour')}</Text><Text numberOfLines={1} style={{color:C.gold,fontSize:10,marginTop:4}}>Favour: {item.title}</Text><Text numberOfLines={1} style={{color:C.muted,fontSize:12,marginTop:5}}>{previews[item.id]?.body || 'Tap to open conversation'}</Text></View>
+      <View style={{alignItems:'flex-end'}}><Text style={{color:C.muted,fontSize:10}}>{relativeTime(previews[item.id]?.created_at || item.created_at)}</Text>{previews[item.id]?.unread ? <View style={{marginTop:7,minWidth:20,height:20,borderRadius:10,backgroundColor:C.gold,alignItems:'center',justifyContent:'center',paddingHorizontal:5}}><Text style={{color:'#17130A',fontSize:10,fontWeight:'900'}}>{previews[item.id].unread}</Text></View>:null}</View>
     </TouchableOpacity>):<Text style={{color:C.muted,textAlign:'center',marginTop:35}}>Accepted favours ke chats yahan dikhenge.</Text>}
   </ScrollView>;
 }
@@ -84,7 +98,7 @@ export function AlertsScreen({notifications=[],onOpen,onMarkRead,loading=false})
     {loading?<ActivityIndicator color={C.gold}/>:notifications.map(item=><TouchableOpacity key={item.id} onPress={()=>onOpen(item)} style={[card,{flexDirection:'row',alignItems:'flex-start',borderColor:item.read_at?C.border:'#806A31'}]}>
       <View style={{width:42,height:42,borderRadius:24,backgroundColor:'#132A43',alignItems:'center',justifyContent:'center',marginRight:12}}><Text style={{color:C.gold,fontSize:19}}>{String(item.kind||'').includes('coin')?'◉':String(item.kind||'').includes('like')?'♥':'✓'}</Text></View>
       <View style={{flex:1}}><Text style={{color:C.text,fontWeight:'800',fontSize:14}}>{item.title}</Text><Text style={{color:C.muted,fontSize:12,lineHeight:18,marginTop:5}}>{item.body}</Text></View>
-      <Text style={{color:C.muted,fontSize:9,marginLeft:6}}>{new Date(item.created_at).toLocaleDateString()}</Text>
+      <Text style={{color:C.muted,fontSize:9,marginLeft:6}}>{relativeTime(item.created_at)}</Text>
     </TouchableOpacity>)}
   </ScrollView>;
 }
