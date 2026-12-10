@@ -12,17 +12,18 @@ function Tag({children, gold=false}) { return <View style={[pill,{marginRight:7,
 function Heading({children, right}) { return <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:12}}><Text style={{color:C.text,fontSize:17,fontWeight:'800'}}>{children}</Text>{right}</View>; }
 function Action({label,onPress,primary=false}) { return <TouchableOpacity onPress={onPress} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:12,borderRadius:14,backgroundColor:primary?C.gold:'#0B1424',borderWidth:1,borderColor:primary?C.gold:C.border}}><Text style={{color:primary?'#17130A':C.text,fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>; }
 
-export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,reputation,walletBalance,monthlyCoinsRemaining,skills=[],interests=[],badges=[],completedCount=0,posts=[],requests=[],savedPosts=[],tab='posts',onTab,onEdit,onWallet,onSignOut,onLike,onShare,onTip,onBookmark,onOpenMedia,loading=false}) {
+export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,reputation,walletBalance,monthlyCoinsRemaining,skills=[],interests=[],badges=[],completedCount=0,posts=[],requests=[],savedPosts=[],tab='posts',onTab,onEdit,onChooseAvatar,onChooseCover,onWallet,onSignOut,onLike,onShare,onTip,onBookmark,onOpenMedia,loading=false}) {
   const selected = tab==='requests'?requests:tab==='saved'?savedPosts:posts;
   const score = n => Number(n||0).toFixed(1);
   return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:28}}>
-    <View style={{height:142,backgroundColor:'#102B55',borderRadius:22,overflow:'hidden',borderWidth:1,borderColor:C.border,marginBottom:0}}>
+    <TouchableOpacity activeOpacity={0.92} onPress={onChooseCover} style={{height:142,backgroundColor:'#102B55',borderRadius:22,overflow:'hidden',borderWidth:1,borderColor:C.border,marginBottom:0}}>
       {coverUrl ? <Image source={{uri:coverUrl}} style={{width:'100%',height:'100%'}} resizeMode="cover"/> : <View style={{flex:1,backgroundColor:'#07152D',flexDirection:'row'}}><View style={{flex:1,backgroundColor:'#102B55'}}/><View style={{flex:1,backgroundColor:'#202B38'}}/></View>}
-    </View>
+      <View style={{position:'absolute',right:10,bottom:10,backgroundColor:'rgba(11,14,20,.82)',paddingHorizontal:10,paddingVertical:6,borderRadius:12}}><Text style={{color:C.text,fontSize:10,fontWeight:'800'}}>✎ Change cover</Text></View>
+    </TouchableOpacity>
     <View style={{paddingHorizontal:4,marginTop:-44,flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between'}}>
-      <View style={{width:94,height:94,borderRadius:50,borderWidth:3,borderColor:C.bg,backgroundColor:'#132A42',overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
+      <TouchableOpacity activeOpacity={0.9} onPress={onChooseAvatar} style={{width:94,height:94,borderRadius:50,borderWidth:3,borderColor:C.bg,backgroundColor:'#132A42',overflow:'hidden',alignItems:'center',justifyContent:'center'}}>
         {avatarUrl?<Image source={{uri:avatarUrl}} style={{width:'100%',height:'100%'}}/>:<Text style={{color:C.gold,fontSize:32,fontWeight:'900'}}>{(profileName||'K').trim().charAt(0).toUpperCase()}</Text>}
-      </View>
+      </TouchableOpacity>
       <TouchableOpacity onPress={onEdit} style={[pill,{marginBottom:7,borderColor:'#806A31'}]}><Text style={{color:C.text,fontWeight:'700'}}>✎  Edit Profile</Text></TouchableOpacity>
     </View>
     <View style={{paddingHorizontal:5,paddingTop:10,paddingBottom:15}}>
