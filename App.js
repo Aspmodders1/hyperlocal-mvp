@@ -176,7 +176,7 @@ function AppContent() {
   const [profileInterests, setProfileInterests] = useState([]);
   const [profileBadges, setProfileBadges] = useState([]);
   const [profileEditing, setProfileEditing] = useState(false);
-  const [profileDraft, setProfileDraft] = useState({ displayName: '', bio: '', area: '', skills: '', interests: '', badges: '' });
+  const [profileDraft, setProfileDraft] = useState({ displayName: '', handle: '', bio: '', area: '', skills: '', interests: '', badges: '' });
   const [profileActivity, setProfileActivity] = useState({ completedCount: 0, recent: [] });
   const [ratingDraft, setRatingDraft] = useState({ bodyLanguage: 5, style: 5, reputation: 5 });
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
@@ -316,7 +316,7 @@ function AppContent() {
       Alert.alert('Display name check karein', 'Naam 2 se 40 characters ke beech hona chahiye.');
       return;
     }
-    const bio = String(profileDraft.bio || '').trim().slice(0, 160);
+    const handle = String(profileDraft.handle || '').trim().replace(/^@/, '').toLowerCase();\n    if (handle && !/^[a-z0-9._]{3,24}$/.test(handle)) { Alert.alert('Handle check karein', 'Handle 3-24 characters ka ho aur letters, numbers, dot ya underscore use kare.'); return; }\n    const bio = String(profileDraft.bio || '').trim().slice(0, 160);
     const area = String(profileDraft.area || '').trim().slice(0, 60);
     const skills = parseProfileTags(profileDraft.skills);
     const interests = parseProfileTags(profileDraft.interests);
@@ -1490,6 +1490,8 @@ function AppContent() {
                     <>
                       <Text style={styles.profileFieldLabel}>DISPLAY NAME</Text>
                       <TextInput value={profileDraft.displayName} onChangeText={value => setProfileDraft(current => ({ ...current, displayName: value }))} placeholder="Your display name" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={40} />
+                      <Text style={styles.profileFieldLabel}>PROFILE HANDLE</Text>
+                      <TextInput value={profileDraft.handle} onChangeText={value => setProfileDraft(current => ({ ...current, handle: value }))} placeholder="your.handle" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={24} autoCapitalize="none" />
                       <Text style={styles.profileFieldLabel}>BIO · UP TO 160 CHARACTERS</Text>
                       <TextInput value={profileDraft.bio} onChangeText={value => setProfileDraft(current => ({ ...current, bio: value }))} placeholder="A little about you..." placeholderTextColor="#77808f" style={[styles.profileFieldInput, styles.multiline]} multiline maxLength={160} />
                       <Text style={styles.profileFieldLabel}>LOCATION / AREA LABEL</Text>
