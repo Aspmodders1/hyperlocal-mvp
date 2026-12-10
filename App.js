@@ -134,6 +134,8 @@ function AppContent() {
   const [locationText, setLocationText] = useState('Location not enabled');
   const [coords, setCoords] = useState(null);
   const [posts, setPosts] = useState([]);
+  const [localNews, setLocalNews] = useState([]);
+  const [localNewsLoading, setLocalNewsLoading] = useState(false);
   const [postTitle, setPostTitle] = useState('');
   const [postDescription, setPostDescription] = useState('');
   const [postCategory, setPostCategory] = useState('general');
@@ -195,6 +197,7 @@ function AppContent() {
     const results = await Promise.allSettled([
       ensureProfile(user),
       loadFeed(undefined, user.id),
+      loadLocalNews(),
       loadMilestone4(user.id),
       loadNotifications(user.id),
       loadBlockedUsers(user.id),
@@ -517,6 +520,33 @@ function AppContent() {
     if (score >= 4.5 && count >= 5) return 'TOP TRUST';
     if (score >= 4) return 'TRUSTED';
     return 'RATED MEMBER';
+  }
+
+  async function loadLocalNews() {
+    setLocalNewsLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('local-news-sync', { body: {} });
+      if (error) throw error;
+      const articles = Array.isArray(data?.articles) ? data.articles : [];
+      setLocalNews(articles);
+      return articles;
+    } catch (error) {
+      console.warn('[Karmic local news sync; using cache]', error?.message || error);
+      try {
+        const { data, error: cacheError } = await supabase.from('local_news')
+          .select('id,article_url,title,summary,source_name,published_at,region,provider,fetched_at')
+          .order('published_at', { ascending: false, nullsFirst: false }).limit(60);
+        if (cacheError) throw cacheError;
+        setLocalNews(data || []);
+        return data || [];
+      } catch (cacheError) {
+        console.warn('[Karmic local news cache]', cacheError?.message || cacheError);
+        setLocalNews([]);
+        return [];
+      }
+    } finally {
+      setLocalNewsLoading(false);
+    }
   }
 
   async function loadFeed(location = coords, userId = session?.user?.id) {
@@ -1274,10 +1304,24 @@ function AppContent() {
                   </View>
                   {feedTab === 'posts' ? (
                     <>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8, paddingVertical:10}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setFeedCategory(key)} style={{paddingHorizontal:15,paddingVertical:9,borderRadius:18,backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8, paddingVertical:10}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community'],['local-news','Local News']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>{setFeedCategory(key);if(key==='local-news')loadLocalNews();}} style={{paddingHorizontal:15,paddingVertical:9,borderRadius:18,backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
                       {feedLoading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
-                      {!feedLoading && !posts.some(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
-                      {posts.filter(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(post => (
+                      {!feedLoading && feedCategory !== 'local-news' && !posts.some(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
+                      {feedCategory === 'local-news' && !localNewsLoading && !localNews.some(item => !searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching local news' : 'Local news abhi available nahi hai. Refresh karke dobara dekhein.'}</Text> : null}
+                      {feedCategory === 'local-news' ? localNews.filter(item => (!searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(item => (
+                        <View key={item.id || item.article_url} style={styles.postCard}>
+                          <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
+                            <Text style={{color:'#34D399',fontSize:10,fontWeight:'900',letterSpacing:0.8}}>LOCAL NEWS · {String(item.region || 'BIHAR').toUpperCase()}</Text>
+                            <Text style={styles.badgeText}>{item.published_at ? new Date(item.published_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}) : 'Latest'}</Text>
+                          </View>
+                          <Text style={[styles.postTitle,{marginTop:10}]}>{item.title}</Text>
+                          {item.summary ? <Text style={[styles.infoText,{marginTop:7}]}>{item.summary}</Text> : null}
+                          <Text style={[styles.badgeText,{marginTop:10}]}>{item.source_name || 'News source'} · {item.published_at ? new Date(item.published_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}) : 'Recent'}</Text>
+                          <TouchableOpacity style={[styles.acceptGlass,{marginTop:12,alignSelf:'flex-start'}]} onPress={() => Linking.openURL(item.article_url).catch(() => Alert.alert('Link open nahi hua','Article link dobara try karein.'))}>
+                            <Text style={styles.acceptText}>Read original article ↗</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )) : posts.filter(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(post => (
                         <View key={post.id} style={styles.postCard}>
                           <View style={styles.authorRow}>
                             {post.profile?.avatar_url ? <Image source={{ uri: post.profile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(post.profile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
