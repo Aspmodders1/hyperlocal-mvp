@@ -1385,25 +1385,6 @@ function AppContent() {
             <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('profile');loadProfileSummary();}}><Text style={[styles.navIcon, viewMode === 'profile' && styles.navSelected]}>◉</Text><Text style={[styles.navLabel, viewMode === 'profile' && styles.navSelected]}>Profile</Text></TouchableOpacity>
           </View>
         ) : null}
-        <Modal visible={createVisible}
-            <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}>
-              <Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text>
-              <Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Home/Feed</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => { setSelectedMapPin(null); setViewMode('map'); loadFeed(); loadMilestone4(); }}>
-              <Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text>
-              <Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Map</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => setCreateVisible(true)}>
-              <View style={styles.navPlus}><Text style={styles.navPlusText}>＋</Text></View>
-              <Text style={styles.navLabel}>Create</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => { setProfileVisible(true); loadProfileSummary(); }}>
-              <Text style={styles.navIcon}>◉</Text>
-              <Text style={styles.navLabel}>Profile</Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
         <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() => setCreateVisible(false)}>
           <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
           <View style={styles.modalBackdrop}>
