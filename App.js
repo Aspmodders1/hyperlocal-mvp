@@ -798,6 +798,18 @@ function AppContent() {
     }
   }
 
+  async function shareFavourRequest(request) {
+    if (!request?.id) return;
+    try {
+      await Share.share({
+        message: `${request.title || 'Nearby favour on Karmic'}${request.description ? '\n' + request.description : ''}\nCoordinate safely with your nearby community. Join Karmic: https://aspmodders1.website`,
+        url: 'https://aspmodders1.website',
+      });
+    } catch (error) {
+      Alert.alert('Share nahi hua', error?.message || 'Please try again.');
+    }
+  }
+
   async function sharePost(post) {
     if (!post?.id) return;
     try {
@@ -1443,8 +1455,9 @@ function AppContent() {
                             </View>
                             <View style={styles.scorePill}><Text style={styles.scoreText}>Body {Number(item.requesterProfile?.body_language_score || 0).toFixed(1)} · Style {Number(item.requesterProfile?.style_score || 0).toFixed(1)} · Reputation {Number(item.requesterProfile?.reputation_score || 0).toFixed(1)}</Text></View>
                             <Text style={styles.badgeText}>{item.status === 'open' ? 'OPEN' : 'IN PROGRESS'}{item.status === 'accepted' ? ' · 10 km verified' : ''}</Text>
-                            <Text style={styles.postTitle}>{item.title}</Text>
-                            {item.description ? <Text style={styles.infoText}>{item.description}</Text> : null}
+                            <Text style={styles.postTitle}>{renderTaggedText(item.title)}</Text>
+                            {item.description ? <Text style={styles.infoText}>{renderTaggedText(item.description)}</Text> : null}
+                            <TouchableOpacity onPress={() => shareFavourRequest(item)} style={[styles.postActionButton,{alignSelf:'flex-start',marginTop:9}]}><Text style={styles.postActionText}>↗ Share favour · Invite</Text></TouchableOpacity>
                             <Text style={styles.postDate}>{new Date(item.created_at).toLocaleDateString()} · {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                             {canAccept ? <TouchableOpacity style={styles.acceptGlass} onPress={() => acceptFavorRequest(item.id)} disabled={busy}><Text style={styles.acceptText}>Accept</Text></TouchableOpacity> : null}
                             {item.status === 'open' && !isMine && !canAccept ? <View style={[styles.acceptGlass, styles.acceptDisabled]}><Text style={styles.acceptDisabledText}>{km === null ? 'Location needed to accept' : 'Accept only within 10 km'}</Text></View> : null}
