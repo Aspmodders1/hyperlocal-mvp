@@ -174,6 +174,7 @@ function AppContent() {
   const [chatDraft, setChatDraft] = useState('');
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
   const [profileReputation, setProfileReputation] = useState(null);
+  const [profileTrustCount, setProfileTrustCount] = useState(0);
   const [profileName, setProfileName] = useState('');
   const [profileHandle, setProfileHandle] = useState('');
   const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
@@ -309,6 +310,9 @@ function AppContent() {
       const { data: reputationData, error: reputationError } = await supabase.rpc('get_user_reputation', { target_user_id: user.id });
       if (reputationError) console.warn('Profile reputation:', reputationError.message);
       setProfileReputation(reputationData?.[0] || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
+      const { count: trustCount, error: trustCountError } = await supabase.from('user_trust_points').select('*', { count: 'exact', head: true }).eq('receiver_id', user.id);
+      if (trustCountError) console.warn('Profile trust count:', trustCountError.message);
+      else setProfileTrustCount(trustCount || 0);
     } catch (error) {
       console.warn('[Karmic profile bootstrap]', error?.stack || error?.message || error);
       setProfileName(user.email?.split('@')[0] || 'Community member');
@@ -1517,7 +1521,7 @@ function AppContent() {
               ) : viewMode === 'alerts' ? (
                 <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
               ) : (
-                <ProfileScreen profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onChooseAvatar={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('avatar');}} onChooseCover={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('cover');}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} onOpenMedia={setMediaViewerPost} />
+                <ProfileScreen profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} trustCount={profileTrustCount} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onChooseAvatar={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('avatar');}} onChooseCover={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('cover');}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} onOpenMedia={setMediaViewerPost} />
               )}
             </View>
 
