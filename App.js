@@ -1978,7 +1978,7 @@ function AppContent() {
               <Text style={{color:'#D8E2E8',fontSize:15,lineHeight:24}}>{selectedNewsArticle?.summary || 'Is khabar ka poora article text RSS/API se available nahi hai. Original publisher ke page par poori report padh sakte hain.'}</Text>
               <TouchableOpacity style={[styles.primaryButton,{marginTop:22,marginBottom:12}]} onPress={() => {
                 const url=selectedNewsArticle?.article_url;
-                if(url && /^https?:\/\/i.test(url)) Linking.openURL(url).catch(() => Alert.alert('Link open nahi hua','Original article dobara try karein.'));
+                if(url && (url.startsWith('https://') || url.startsWith('http://'))) Linking.openURL(url).catch(() => Alert.alert('Link open nahi hua','Original article dobara try karein.'));
                 else Alert.alert('Link available nahi','Is news ka original link abhi available nahi hai.');
               }}><Text style={styles.primaryText}>Open original article ↗</Text></TouchableOpacity>
             </ScrollView>
