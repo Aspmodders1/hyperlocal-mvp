@@ -12,7 +12,7 @@ import * as Notifications from 'expo-notifications';
 import { createClient, processLock } from '@supabase/supabase-js';
 import { ProfileScreen, ChatScreen, AlertsScreen } from './KarmicScreens';
 
-const KARMIC_APP_VERSION = '1.0.0';
+const KARMIC_APP_VERSION = '1.0.1';
 const KARMIC_UPDATE_CONFIG_URL = 'https://raw.githubusercontent.com/Aspmodders1/hyperlocal-mvp/main/app-update.json';
 
 Notifications.setNotificationHandler({
