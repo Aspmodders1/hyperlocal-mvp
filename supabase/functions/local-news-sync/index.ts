@@ -18,39 +18,45 @@ type NewsItem = {
   fetched_at: string;
 };
 
+function decodeEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]+|#\\d+|amp|quot|apos|#39|lt|gt|nbsp);/gi, (match, entity) => {
+    const key = String(entity).toLowerCase();
+    if (key === "amp") return "&"; if (key === "quot") return '"';
+    if (key === "apos" || key === "#39") return "'"; if (key === "lt") return "<";
+    if (key === "gt") return ">"; if (key === "nbsp") return " ";
+    if (key.startsWith("#x")) return String.fromCodePoint(parseInt(key.slice(2), 16));
+    if (key.startsWith("#")) return String.fromCodePoint(parseInt(key.slice(1), 10));
+    return match;
+  });
+}
 function cleanText(value: string) {
-  return value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/\s+/g, " ").trim();
+  let text = decodeEntities(value);
+  text = text.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/gi, "$1");
+  text = text.replace(/<(script|style)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ");
+  text = text.replace(/<a\\b[^>]*>([\\s\\S]*?)<\\/a>/gi, "$1");
+  text = text.replace(/<[^>]*>/g, " ");
+  return decodeEntities(text).replace(/\\s+/g, " ").trim();
 }
-
-function nodeText(parent: Element, selector: string) {
-  return parent.querySelector(selector)?.textContent?.trim() || "";
+function xmlTagText(parent: string, tag: string): string {
+  const match = parent.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+  return match?.[1] || "";
 }
-
 function parseGoogleRss(xml: string, fetchedAt: string): NewsItem[] {
-  const doc = new DOMParser().parseFromString(xml, "text/xml");
-  if (!doc) return [];
-  return Array.from(doc.querySelectorAll("item")).map((item) => {
-    const title = cleanText(nodeText(item, "title"));
-    const articleUrl = nodeText(item, "link");
-    const sourceName = cleanText(nodeText(item, "source")) ||
+  const blocks = xml.match(/<item(?:\\s[^>]*)?>[\\s\\S]*?<\\/item>/gi) || [];
+  return blocks.map((block) => {
+    const title = cleanText(xmlTagText(block, "title"));
+    const articleUrl = cleanText(xmlTagText(block, "link"));
+    const sourceName = cleanText(xmlTagText(block, "source")) ||
       (title.includes(" - ") ? title.split(" - ").slice(-1)[0] : "Google News");
-    const description = cleanText(nodeText(item, "description")).slice(0, 420);
-    const pubDate = nodeText(item, "pubDate");
+    const description = cleanText(xmlTagText(block, "description")).slice(0, 420);
+    const pubDate = cleanText(xmlTagText(block, "pubDate"));
     const parsedDate = pubDate ? new Date(pubDate) : null;
-    if (!title || !articleUrl || !/^https?:\/\//i.test(articleUrl)) return null;
-    return {
-      article_url: articleUrl,
-      title: title.slice(0, 300),
-      summary: description || null,
+    if (!title || !articleUrl || !/^https?:\\/\\//i.test(articleUrl)) return null;
+    return { article_url: articleUrl, title: title.slice(0, 300), summary: description || null,
       source_name: sourceName.slice(0, 120),
       published_at: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null,
       region: /rohtas|sasaram|dehri/i.test(title + " " + description) ? "Rohtas" : "Bihar",
-      provider: "google_news_rss",
-      fetched_at: fetchedAt,
-    };
+      provider: "google_news_rss", fetched_at: fetchedAt };
   }).filter((item): item is NewsItem => !!item);
 }
 
