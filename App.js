@@ -1217,7 +1217,13 @@ function AppContent() {
     let channel = null;
     try {
       channel = supabase.channel('karmic-notifications-' + session.user.id)
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, () => { loadNotifications(session.user.id); loadMilestone4(session.user.id); })
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'in_app_notifications', filter: 'user_id=eq.' + session.user.id }, (payload) => {
+          loadNotifications(session.user.id);
+          loadMilestone4(session.user.id);
+          if (payload?.new?.kind === 'coin_tip_received' || payload?.new?.kind === 'monthly_coins_granted') {
+            loadWallet(session.user.id).catch(error => console.warn('[Karmic wallet realtime refresh]', error?.message || error));
+          }
+        })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'local_posts' }, refreshPosts)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'favor_requests' }, refreshRequests)
         .subscribe();
