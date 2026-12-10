@@ -208,6 +208,18 @@ function AppContent() {
   const [profileTrustCount, setProfileTrustCount] = useState(0);
   const [profileName, setProfileName] = useState('');
   const [profileHandle, setProfileHandle] = useState('');
+  const [profilePublicId, setProfilePublicId] = useState('');
+  const [publicProfile, setPublicProfile] = useState(null);
+  const [publicProfilePosts, setPublicProfilePosts] = useState([]);
+  const [publicProfileLoading, setPublicProfileLoading] = useState(false);
+  const [trustRequestStatus, setTrustRequestStatus] = useState(null);
+  const [trustRequestId, setTrustRequestId] = useState(null);
+  const [directChatVisible, setDirectChatVisible] = useState(false);
+  const [directPartner, setDirectPartner] = useState(null);
+  const [directMessages, setDirectMessages] = useState([]);
+  const [directDraft, setDirectDraft] = useState('');
+  const [directChatLoading, setDirectChatLoading] = useState(false);
+  const [trustRequestStates, setTrustRequestStates] = useState({});
   const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
   const [profileCoverUrl, setProfileCoverUrl] = useState(null);
   const [bookmarkedPostIds, setBookmarkedPostIds] = useState([]);
@@ -379,8 +391,9 @@ function AppContent() {
       }, { onConflict: 'id' });
       if (error) console.warn('Profile setup:', error.message);
       const { data: userProfile, error: profileError } = await supabase.from('users')
-        .select('display_name,handle,avatar_url,cover_url,bio,location_label,skills,interests,badges').eq('id', user.id).maybeSingle();
+        .select('public_id,display_name,handle,avatar_url,cover_url,bio,location_label,skills,interests,badges').eq('id', user.id).maybeSingle();
       if (profileError) console.warn('Profile read:', profileError.message);
+      setProfilePublicId(userProfile?.public_id || '');
       setProfileName(userProfile?.display_name || user.email?.split('@')[0] || 'Community member');
       setProfileHandle(userProfile?.handle || user.email?.split('@')[0] || 'karmic.member');
       setProfileAvatarUrl(userProfile?.avatar_url || null);
@@ -400,6 +413,143 @@ function AppContent() {
       console.warn('[Karmic profile bootstrap]', error?.stack || error?.message || error);
       setProfileName(user.email?.split('@')[0] || 'Community member');
       setProfileReputation(current => current || { body_language_score: 0, style_score: 0, reputation_score: 0, overall_reputation_score: 0, rating_count: 0 });
+    }
+  }
+
+
+  async function loadPublicProfile(userIdOrPublicId) {
+    const raw = String(userIdOrPublicId || '').trim();
+    if (!raw) return;
+    setPublicProfileLoading(true);
+    try {
+      const query = supabase.from('users').select('id,public_id,display_name,handle,avatar_url,cover_url,bio,location_label,skills,interests,badges');
+      const { data: user, error } = /^ASP\\d{6,}$/i.test(raw)
+        ? await query.ilike('public_id', raw.toUpperCase()).maybeSingle()
+        : await query.eq('id', raw).maybeSingle();
+      if (error) throw error;
+      if (!user) { Alert.alert('Member nahi mila', 'ASP ID check karke dobara search karein.'); return; }
+      if (user.id === session?.user?.id) { setPublicProfile(null); setViewMode('profile'); return; }
+      const [{ data: reputation }, { count: trustCount }, { data: posts, error: postsError }, { data: request }] = await Promise.all([
+        supabase.rpc('get_user_reputation', { target_user_id: user.id }),
+        supabase.from('user_trust_points').select('*', { count:'exact', head:true }).eq('receiver_id', user.id),
+        supabase.from('local_posts').select('id,user_id,title,description,category,media_url,media_type,latitude,longitude,created_at').eq('user_id', user.id).eq('status','active').order('created_at',{ascending:false}).limit(100),
+        supabase.from('user_trust_requests').select('id,status,sender_id,recipient_id').or('and(sender_id.eq.'+session.user.id+',recipient_id.eq.'+user.id+'),and(sender_id.eq.'+user.id+',recipient_id.eq.'+session.user.id+')').limit(1).maybeSingle(),
+      ]);
+      if (postsError) throw postsError;
+      setPublicProfile({ ...user, reputation: reputation?.[0] || null, trustCount: trustCount || 0 });
+      setPublicProfilePosts(posts || []);
+      setTrustRequestId(request?.id || null);
+      setTrustRequestStatus(request ? (request.sender_id === session.user.id ? 'sent_' + request.status : 'received_' + request.status) : null);
+    } catch (error) {
+      Alert.alert('Profile load nahi hui', error?.message || 'Please try again.');
+    } finally {
+      setPublicProfileLoading(false);
+    }
+  }
+
+  async function searchPublicMember() {
+    const id = searchText.trim().toUpperCase();
+    if (!/^ASP\\d{6,}$/.test(id)) {
+      Alert.alert('ASP ID enter karein', 'Member search ke liye ASP ke baad wala number enter karein, jaise ASP000123.');
+      return;
+    }
+    Keyboard.dismiss();
+    await loadPublicProfile(id);
+  }
+
+  async function requestTrustConnection(targetUserId) {
+    if (!session?.user?.id || !targetUserId || targetUserId === session.user.id) return;
+    try {
+      const { data: existing, error: findError } = await supabase.from('user_trust_requests')
+        .select('id,status,sender_id,recipient_id')
+        .or('and(sender_id.eq.'+session.user.id+',recipient_id.eq.'+targetUserId+'),and(sender_id.eq.'+targetUserId+',recipient_id.eq.'+session.user.id+')')
+        .limit(1).maybeSingle();
+      if (findError) throw findError;
+      if (existing?.status === 'accepted') {
+        setTrustRequestId(existing.id);
+        setTrustRequestStatus(existing.sender_id === session.user.id ? 'sent_accepted' : 'received_accepted');
+        Alert.alert('Connected', 'Trust accept ho chuka hai. Ab Chat button use kar sakte hain.');
+        return;
+      }
+      if (existing?.status === 'pending') {
+        setTrustRequestId(existing.id);
+        setTrustRequestStatus(existing.sender_id === session.user.id ? 'sent_pending' : 'received_pending');
+        Alert.alert('Request pending', existing.sender_id === session.user.id ? 'Aapka Trust request abhi accept hona baaki hai.' : 'Is member ne aapko Trust request bheji hai. Accept karein.');
+        return;
+      }
+      const { data, error } = await supabase.from('user_trust_requests')
+        .insert({ sender_id: session.user.id, recipient_id: targetUserId })
+        .select('id,status').single();
+      if (error) throw error;
+      setTrustRequestId(data.id);
+      setTrustRequestStatus('sent_pending');
+      Alert.alert('Trust request sent', 'Member ko notification bhej di gayi hai. Accept hone ke baad chat khul jayegi.');
+      await loadNotifications();
+    } catch (error) {
+      Alert.alert('Trust request nahi gayi', error?.message || 'Please try again.');
+    }
+  }
+
+  async function respondToTrustRequest(accept) {
+    if (!trustRequestId || !publicProfile?.id || !session?.user?.id) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('user_trust_requests').update({
+        status: accept ? 'accepted' : 'rejected',
+        responded_at: new Date().toISOString(),
+      }).eq('id', trustRequestId).eq('recipient_id', session.user.id).eq('status','pending');
+      if (error) throw error;
+      setTrustRequestStatus(accept ? 'received_accepted' : 'received_rejected');
+      await loadPublicProfile(publicProfile.id);
+      await loadNotifications();
+      if (accept) openDirectChat(publicProfile);
+    } catch (error) {
+      Alert.alert('Request update nahi hua', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadDirectMessages(partnerId) {
+    if (!partnerId || !session?.user?.id) return;
+    const me = session.user.id;
+    const { data, error } = await supabase.from('user_direct_messages').select('id,sender_id,recipient_id,body,created_at,read_at')
+      .or('and(sender_id.eq.'+me+',recipient_id.eq.'+partnerId+'),and(sender_id.eq.'+partnerId+',recipient_id.eq.'+me+')')
+      .order('created_at',{ascending:true}).limit(200);
+    if (error) throw error;
+    setDirectMessages(data || []);
+  }
+
+  async function openDirectChat(profile) {
+    if (!profile?.id || !session?.user?.id) return;
+    setDirectPartner(profile);
+    setDirectMessages([]);
+    setDirectChatVisible(true);
+    setDirectChatLoading(true);
+    try {
+      await loadDirectMessages(profile.id);
+    } catch (error) {
+      Alert.alert('Chat unavailable', error?.message || 'Pehle Trust request accept honi chahiye.');
+    } finally {
+      setDirectChatLoading(false);
+    }
+  }
+
+  async function sendDirectMessage() {
+    const body = directDraft.trim();
+    if (!body || !directPartner?.id || !session?.user?.id) return;
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('user_direct_messages').insert({
+        sender_id: session.user.id, recipient_id: directPartner.id, body,
+      });
+      if (error) throw error;
+      setDirectDraft('');
+      await loadDirectMessages(directPartner.id);
+    } catch (error) {
+      Alert.alert('Message send nahi hua', error?.message || 'Trust request accept hone ke baad hi chat allowed hai.');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -605,7 +755,7 @@ function AppContent() {
     if (!ids.length) return {};
     const [{ data, error }, { data: publicProfiles, error: profileError }] = await Promise.all([
       supabase.rpc('get_public_reputation', { target_user_ids: ids }),
-      supabase.from('users').select('id,display_name,handle,avatar_url,cover_url,location_label').in('id', ids),
+      supabase.from('users').select('id,public_id,display_name,handle,avatar_url,cover_url,location_label').in('id', ids),
     ]);
     if (error) throw error;
     if (profileError) console.warn('Public profile details:', profileError.message);
@@ -731,7 +881,7 @@ function AppContent() {
     setNotificationsLoading(true);
     try {
       const { data, error } = await supabase.from('in_app_notifications')
-        .select('id,kind,title,body,request_id,created_at,read_at')
+        .select('id,kind,title,body,request_id,actor_id,created_at,read_at')
         .order('created_at', { ascending: false }).limit(30);
       if (error) throw error;
       setNotifications(data || []);
@@ -752,6 +902,16 @@ function AppContent() {
   async function openNotification(item) {
     await markNotificationRead(item.id);
     setNotificationsVisible(false);
+    if (item.kind === 'trust_request' || item.kind === 'trust_request_accepted' || item.kind === 'direct_message') {
+      if (item.actor_id) {
+        await loadPublicProfile(item.actor_id);
+        if (item.kind === 'trust_request_accepted' || item.kind === 'direct_message') {
+          const { data: actor } = await supabase.from('users').select('id,public_id,display_name,handle,avatar_url,cover_url,bio,location_label').eq('id', item.actor_id).maybeSingle();
+          if (actor) openDirectChat(actor);
+        }
+      }
+      return;
+    }
     if (item.kind === 'new_rating') {
       await ensureProfile(session.user);
       await loadProfileSummary(session.user.id);
@@ -866,19 +1026,7 @@ function AppContent() {
   }
 
   async function toggleTrustPoint(targetUserId) {
-    if (!session?.user?.id || !targetUserId || targetUserId === session.user.id) return;
-    const existing = posts.find(item => item.user_id === targetUserId)?.trustedByMe;
-    try {
-      const result = existing
-        ? await supabase.from('user_trust_points').delete().eq('giver_id', session.user.id).eq('receiver_id', targetUserId)
-        : await supabase.from('user_trust_points').insert({ giver_id: session.user.id, receiver_id: targetUserId });
-      if (result.error && result.error.code !== '23505') throw result.error;
-      setPosts(current => current.map(item => item.user_id === targetUserId ? {
-        ...item, trustedByMe: !existing, trustCount: Math.max(0, Number(item.trustCount || 0) + (existing ? -1 : 1)),
-      } : item));
-    } catch (error) {
-      Alert.alert('Trust Point update nahi hua', error?.message || 'Please try again.');
-    }
+    await requestTrustConnection(targetUserId);
   }
 
   const KARMIC_SHARE_URL = 'https://aspmodders1.website';
@@ -1499,7 +1647,7 @@ function AppContent() {
                 </TouchableOpacity>
               </View>
               {viewMode === 'feed' ? <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginBottom:12, paddingHorizontal:3 }}><View style={{flexDirection:'row',alignItems:'center',gap:9}}>{profileAvatarUrl?<Image source={{uri:profileAvatarUrl}} style={{width:36,height:36,borderRadius:18}}/>:<View style={{width:36,height:36,borderRadius:18,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.3)'}}><Text style={{color:'#34D399',fontSize:16}}>✦</Text></View>}<View><Text style={{color:'#F5F7FA',fontSize:12,fontWeight:'800'}}>{profileName || 'Community member'}</Text><Text style={{color:'#91A0AE',fontSize:10}}>@{profileHandle || session?.user?.email?.split('@')[0] || 'karmic.member'}</Text></View></View><Text style={{color:'#F4C95D',fontSize:11,fontWeight:'800'}}>★ {Number(profileReputation?.overall_reputation_score || 0).toFixed(1)} Reputation</Text></View> : null}
-              {searchOpen ? <TextInput value={searchText} onChangeText={setSearchText} placeholder={feedTab === "requests" ? "Search requests..." : "Search community..."} placeholderTextColor="#858A95" style={[styles.searchInput, feedTab === "requests" && styles.requestSearchInput]} autoFocus /> : null}
+              {searchOpen ? <><TextInput value={searchText} onChangeText={setSearchText} placeholder="Search posts or ASP ID (e.g. ASP000123)" placeholderTextColor="#858A95" style={[styles.searchInput, feedTab === "requests" && styles.requestSearchInput]} autoFocus returnKeyType="search" onSubmitEditing={searchPublicMember} /><TouchableOpacity onPress={searchPublicMember} style={{alignSelf:'flex-end',paddingHorizontal:15,paddingVertical:8,marginTop:6,marginBottom:8,borderRadius:12,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.3)'}}><Text style={{color:'#34D399',fontWeight:'800',fontSize:12}}>Find member by ASP ID</Text></TouchableOpacity></> : null}
               {viewMode === 'feed' ? (
                 <>
                   <View style={styles.feedTabs}>
@@ -1533,10 +1681,12 @@ function AppContent() {
                       )) : posts.filter(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(post => (
                         <View key={post.id} style={styles.postCard}>
                           <View style={styles.authorRow}>
-                            {post.profile?.avatar_url ? <Image source={{ uri: post.profile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(post.profile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
-                            <View style={styles.authorDetails}>
+                            <TouchableOpacity onPress={() => loadPublicProfile(post.user_id)} activeOpacity={0.85}>
+                              {post.profile?.avatar_url ? <Image source={{ uri: post.profile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(post.profile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
+                            </TouchableOpacity>
+                            <TouchableOpacity style={styles.authorDetails} onPress={() => loadPublicProfile(post.user_id)} activeOpacity={0.85}>
                               <Text style={styles.postAuthor}>{post.profile?.display_name || 'Karmic member'}  ✦</Text>
-                              <Text style={styles.badgeText}>@{post.profile?.handle || 'karmic.member'} · {new Date(post.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text>
+                              <Text style={styles.badgeText}>@{post.profile?.handle || 'karmic.member'} · {post.profile?.public_id || 'ASP ID loading'} · {new Date(post.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text>
                               <Text style={styles.badgeText}>⌖ {post.profile?.location_label || 'Nearby'}{typeof post.distance === 'number' ? ' · '+post.distance.toFixed(1)+' km' : ''} · {reputationBadge(post.profile)} {Number(post.profile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
                             </View>
                             <View style={{alignItems:'flex-end',gap:4}}><Text style={styles.postDistance}>{typeof post.distance === 'number' ? post.distance.toFixed(1) + ' km' : 'Community'}</Text><TouchableOpacity hitSlop={8} onPress={() => Alert.alert('Post options', 'Is post ke liye kya karna hai?', [{text:'Report',onPress:()=>showReportOptions(post.user_id,{postId:post.id})},{text:'Block user',onPress:()=>blockUser(post.user_id)},{text:'Cancel',style:'cancel'}])}><Text style={{color:'#A7B1BC',fontSize:19,fontWeight:'900'}}>•••</Text></TouchableOpacity></View>
@@ -1674,7 +1824,7 @@ function AppContent() {
               ) : viewMode === 'alerts' ? (
                 <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
               ) : (
-                <ProfileScreen profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} trustCount={profileTrustCount} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onChooseAvatar={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('avatar');}} onChooseCover={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('cover');}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} onOpenMedia={setMediaViewerPost} />
+                <ProfileScreen publicId={profilePublicId} profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} trustCount={profileTrustCount} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onChooseAvatar={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('avatar');}} onChooseCover={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('cover');}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} onOpenMedia={setMediaViewerPost} />
               )}
             </View>
 
@@ -1696,6 +1846,52 @@ function AppContent() {
             <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('profile');loadProfileSummary();}}><Text style={[styles.navIcon, viewMode === 'profile' && styles.navSelected]}>◉</Text><Text style={[styles.navLabel, viewMode === 'profile' && styles.navSelected]}>Profile</Text></TouchableOpacity>
           </View>
         ) : null}
+
+        <Modal visible={!!publicProfile} transparent animationType="slide" onRequestClose={() => setPublicProfile(null)}>
+          <View style={styles.modalBackdrop}><View style={[styles.modalSheet,{maxHeight:'92%'}]}>
+            <View style={styles.modalHeadingRow}>
+              <View><Text style={styles.modalEyebrow}>KARMIC MEMBER</Text><Text style={styles.modalTitle}>Public Profile</Text></View>
+              <TouchableOpacity onPress={() => setPublicProfile(null)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+            </View>
+            {publicProfileLoading ? <ActivityIndicator color="#34D399" style={{margin:20}}/> : publicProfile ? <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:24}}>
+              {publicProfile.cover_url ? <Image source={{uri:publicProfile.cover_url}} style={{width:'100%',height:120,borderRadius:16}} resizeMode="cover"/> : null}
+              <View style={{flexDirection:'row',alignItems:'center',gap:12,marginTop:14}}>
+                {publicProfile.avatar_url ? <Image source={{uri:publicProfile.avatar_url}} style={{width:64,height:64,borderRadius:32}}/> : <View style={{width:64,height:64,borderRadius:32,backgroundColor:'rgba(52,211,153,.15)',alignItems:'center',justifyContent:'center'}}><Text style={{color:'#34D399',fontSize:25,fontWeight:'900'}}>{(publicProfile.display_name||'K').slice(0,1).toUpperCase()}</Text></View>}
+                <View style={{flex:1}}><Text style={{color:'#F5F7FA',fontSize:20,fontWeight:'900'}}>{publicProfile.display_name||'Karmic member'}</Text><Text style={{color:'#34D399',fontSize:12,marginTop:3}}>@{publicProfile.handle||'karmic.member'}</Text><Text style={{color:'#F4C95D',fontSize:12,fontWeight:'800',marginTop:3}}>{publicProfile.public_id}</Text></View>
+              </View>
+              <Text style={{color:'#A7B1BC',fontSize:12,marginTop:10}}>⌖ {publicProfile.location_label||'Area not shared'}</Text>
+              {!!publicProfile.bio && <Text style={{color:'#D8E2E8',fontSize:13,lineHeight:20,marginTop:10}}>{publicProfile.bio}</Text>}
+              <Text style={{color:'#34D399',fontSize:12,fontWeight:'800',marginTop:10}}>✦ {publicProfile.trustCount||0} Trust Points · ★ {Number(publicProfile.reputation?.overall_reputation_score||0).toFixed(1)} Reputation</Text>
+              <View style={{flexDirection:'row',gap:8,marginTop:14,marginBottom:18}}>
+                {trustRequestStatus === 'received_pending' ? <>
+                  <TouchableOpacity style={[styles.primaryButton,{flex:1,marginTop:0}]} onPress={()=>respondToTrustRequest(true)} disabled={busy}><Text style={styles.primaryText}>Accept Trust</Text></TouchableOpacity>
+                  <TouchableOpacity style={[styles.glassButton,{flex:1,marginTop:0}]} onPress={()=>respondToTrustRequest(false)} disabled={busy}><Text style={styles.secondaryText}>Decline</Text></TouchableOpacity>
+                </> : trustRequestStatus?.endsWith('accepted') ? <TouchableOpacity style={[styles.primaryButton,{flex:1,marginTop:0}]} onPress={()=>openDirectChat(publicProfile)}><Text style={styles.primaryText}>Open Chat</Text></TouchableOpacity>
+                : <TouchableOpacity style={[styles.primaryButton,{flex:1,marginTop:0}]} onPress={()=>requestTrustConnection(publicProfile.id)} disabled={trustRequestStatus?.endsWith('pending')||busy}><Text style={styles.primaryText}>{trustRequestStatus?.endsWith('pending')?'Trust Request Sent':'✦ Send Trust Request'}</Text></TouchableOpacity>}
+              </View>
+              <Text style={{color:'#F5F7FA',fontSize:16,fontWeight:'900',marginBottom:10}}>Public Posts · {publicProfilePosts.length}</Text>
+              {publicProfilePosts.length ? publicProfilePosts.map(post=><View key={post.id} style={styles.postCard}>
+                <Text style={styles.postTitle}>{post.title||'Community post'}</Text>
+                {!!post.description && <Text style={[styles.infoText,{marginTop:7}]}>{post.description}</Text>}
+                {post.media_type==='image' && post.media_url ? <TouchableOpacity onPress={()=>setMediaViewerPost(post)}><Image source={{uri:post.media_url}} style={styles.feedImage} resizeMode="cover"/></TouchableOpacity>:null}
+                {post.media_type==='video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={()=>setMediaViewerPost(post)}><Text style={styles.videoText}>▶ Watch video</Text></TouchableOpacity>:null}
+                <Text style={styles.postDate}>{new Date(post.created_at).toLocaleDateString('en-IN')}</Text>
+              </View>) : <Text style={styles.emptyStateText}>Abhi koi public post nahi hai.</Text>}
+            </ScrollView> : null}
+          </View></View>
+        </Modal>
+        <Modal visible={directChatVisible} transparent animationType="slide" onRequestClose={()=>setDirectChatVisible(false)}>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS==='ios'?'padding':'height'}>
+            <View style={styles.modalBackdrop}><View style={[styles.modalSheet,{height:'82%'}]}>
+              <View style={styles.modalHeadingRow}><View><Text style={styles.modalEyebrow}>TRUSTED CONNECTION</Text><Text style={styles.modalTitle}>{directPartner?.display_name||'Private Chat'}</Text></View><TouchableOpacity onPress={()=>setDirectChatVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
+              {directChatLoading ? <ActivityIndicator color="#34D399" style={{margin:20}}/> : <ScrollView style={{flex:1}} contentContainerStyle={{paddingBottom:14}}>
+                {directMessages.map(message=><View key={message.id} style={[styles.chatBubble,message.sender_id===session?.user?.id&&styles.chatBubbleMine]}><Text style={{color:'#F5F7FA',fontSize:14,lineHeight:20}}>{message.body}</Text><Text style={{color:'#91A0AE',fontSize:9,marginTop:5}}>{new Date(message.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}</Text></View>)}
+                {!directMessages.length ? <Text style={styles.emptyStateText}>Trust accept ho gaya. Pehla message bhejein.</Text>:null}
+              </ScrollView>}
+              <View style={styles.chatComposer}><TextInput value={directDraft} onChangeText={setDirectDraft} placeholder="Write a message..." placeholderTextColor="#8995A2" style={[styles.chatInput,{flex:1}]} multiline/><TouchableOpacity onPress={sendDirectMessage} disabled={busy||!directDraft.trim()} style={[styles.primaryButton,{marginTop:0,paddingHorizontal:17,opacity:busy||!directDraft.trim()?0.5:1}]}><Text style={styles.primaryText}>Send</Text></TouchableOpacity></View>
+            </View></View>
+          </KeyboardAvoidingView>
+        </Modal>
         <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() => setCreateVisible(false)}>
           <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
           <View style={styles.modalBackdrop}>
