@@ -9,6 +9,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { createClient, processLock } from '@supabase/supabase-js';
+import { ProfileScreen, ChatScreen, AlertsScreen } from './KarmicScreens';
 
 const SUPABASE_URL = 'https://lcaeyihygysnmepghdud.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_o6wDyZ1dCloX6G3VLBULLw_PT5_1iWd';
@@ -143,6 +144,8 @@ function AppContent() {
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
+  const [profileTab, setProfileTab] = useState('posts');
+  const [feedCategory, setFeedCategory] = useState('all');
   const [selectedMapPin, setSelectedMapPin] = useState(null);
   const [feedTab, setFeedTab] = useState('posts');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1148,6 +1151,7 @@ function AppContent() {
                   <Text style={styles.headerIconText}>⌕</Text>
                 </TouchableOpacity>
               </View>
+              {viewMode === 'feed' ? <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginBottom:12, paddingHorizontal:3 }}><View><Text style={{color:'#F5F7FA',fontSize:12,fontWeight:'800'}}>{profileName || 'Community member'}</Text><Text style={{color:'#91A0AE',fontSize:10}}>@{session?.user?.email?.split('@')[0] || 'karmic.member'}</Text></View><Text style={{color:'#F4C95D',fontSize:11,fontWeight:'800'}}>★ {Number(profileReputation?.overall_reputation_score || 0).toFixed(1)} Reputation</Text></View> : null}
               {searchOpen ? <TextInput value={searchText} onChangeText={setSearchText} placeholder={feedTab === "requests" ? "Search requests..." : "Search community..."} placeholderTextColor="#858A95" style={[styles.searchInput, feedTab === "requests" && styles.requestSearchInput]} autoFocus /> : null}
               {viewMode === 'feed' ? (
                 <>
@@ -1161,9 +1165,10 @@ function AppContent() {
                   </View>
                   {feedTab === 'posts' ? (
                     <>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8, paddingVertical:10}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setFeedCategory(key)} style={{paddingHorizontal:15,paddingVertical:9,borderRadius:18,backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
                       {feedLoading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
                       {!feedLoading && !posts.some(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
-                      {posts.filter(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(post => (
+                      {posts.filter(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(post => (
                         <View key={post.id} style={styles.postCard}>
                           <View style={styles.authorRow}>
                             {post.profile?.avatar_url ? <Image source={{ uri: post.profile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(post.profile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
@@ -1252,7 +1257,7 @@ function AppContent() {
                     </>
                   )}
                 </>
-              ) : (
+              ) : viewMode === 'map' ? (
                 <View style={styles.mapCard}>
                   <View style={styles.mapFrame}>
                     <WebView originWhitelist={['*']} source={{ html: mapHtml }} javaScriptEnabled domStorageEnabled onMessage={handleMapMessage} style={styles.map} />
@@ -1294,6 +1299,12 @@ function AppContent() {
                     </View>
                   ) : <Text style={styles.mapHint}>{!coords ? 'Enable location to see nearby posts and requests' : feedLoading || milestone4Loading ? 'Loading nearby pins…' : nearbyMapItemCount ? 'Tap a pin to preview details' : 'No nearby posts or requests yet'}</Text>}
                 </View>
+              ) : viewMode === 'chat' ? (
+                <ChatScreen requests={favorRequests} onOpenChat={openChat} loading={chatLoading || milestone4Loading} />
+              ) : viewMode === 'alerts' ? (
+                <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
+              ) : (
+                <ProfileScreen profileName={profileName} handle={session?.user?.email?.split('@')[0]} avatarUrl={null} coverUrl={null} bio={profileBio} area={profileArea} reputation={profileReputation} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={[]} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={()=>Alert.alert('Save post','Bookmark support ko next backend step mein connect kar rahe hain.')} />
               )}
             </View>
 
@@ -1308,6 +1319,14 @@ function AppContent() {
         ) : null}
         {screen === 'home' ? (
           <View style={styles.bottomNav}>
+            <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}><Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text><Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Feed</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => { setSelectedMapPin(null); setViewMode('map'); loadFeed(); loadMilestone4(); }}><Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text><Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Radar</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('chat');loadMilestone4();}}><Text style={[styles.navIcon, viewMode === 'chat' && styles.navSelected]}>▢</Text><Text style={[styles.navLabel, viewMode === 'chat' && styles.navSelected]}>Chat</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('alerts');loadNotifications();}}><Text style={[styles.navIcon, viewMode === 'alerts' && styles.navSelected]}>♧</Text><Text style={[styles.navLabel, viewMode === 'alerts' && styles.navSelected]}>Alerts</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('profile');loadProfileSummary();}}><Text style={[styles.navIcon, viewMode === 'profile' && styles.navSelected]}>◉</Text><Text style={[styles.navLabel, viewMode === 'profile' && styles.navSelected]}>Profile</Text></TouchableOpacity>
+          </View>
+        ) : null}
+        <Modal visible={createVisible}
             <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}>
               <Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text>
               <Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Home/Feed</Text>
