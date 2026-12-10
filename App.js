@@ -796,7 +796,7 @@ function AppContent() {
       console.warn('[Karmic local news sync; using cache]', error?.message || error);
       try {
         const { data, error: cacheError } = await supabase.from('local_news')
-          .select('id,article_url,title,summary,source_name,published_at,region,provider,fetched_at')
+          .select('id,article_url,title,summary,content,image_url,source_name,published_at,region,provider,fetched_at')
           .order('published_at', { ascending: false, nullsFirst: false }).limit(60);
         if (cacheError) throw cacheError;
         setLocalNews(data || []);
@@ -1684,7 +1684,7 @@ function AppContent() {
                       <ScrollView horizontal style={{flexGrow:0,maxHeight:40}} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8,paddingVertical:3,alignItems:'center',flexGrow:0}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community'],['local-news','Local News']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>{setFeedCategory(key);if(key==='local-news')loadLocalNews();}} style={{alignSelf:'flex-start',height:32,paddingHorizontal:14,borderRadius:18,justifyContent:'center',backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
                       {feedCategory === 'local-news' ? <TouchableOpacity onPress={loadLocalNews} disabled={localNewsLoading} style={{alignSelf:'flex-end',paddingHorizontal:11,paddingVertical:7,borderRadius:12,backgroundColor:'rgba(52,211,153,0.09)',borderWidth:1,borderColor:'rgba(52,211,153,0.24)',marginTop:5,marginBottom:4}}><Text style={{color:'#34D399',fontSize:10,fontWeight:'800'}}>{localNewsLoading ? 'Refreshing…' : '↻ Refresh Bihar / Rohtas news'}</Text></TouchableOpacity> : null}
                       {(feedLoading || (feedCategory === 'local-news' && localNewsLoading)) ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
-                      {!feedLoading && feedCategory !== 'local-news' && !posts.some(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
+                      {!feedLoading && feedCategory !== 'local-news' && !posts.some(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))) && !(feedCategory === 'all' && localNews.some(item => !searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase()))) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts or news' : 'No posts or local news yet'}</Text> : null}
                       {feedCategory === 'local-news' && !localNewsLoading && !localNews.some(item => !searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching local news' : 'Local news abhi available nahi hai. Refresh karke dobara dekhein.'}</Text> : null}
                       {feedCategory === 'local-news' ? localNews.filter(item => (!searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(item => (
                         <View key={item.id || item.article_url} style={styles.postCard}>
@@ -1693,6 +1693,7 @@ function AppContent() {
                             <Text style={styles.badgeText}>{item.published_at ? new Date(item.published_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}) : 'Latest'}</Text>
                           </View>
                           <Text style={[styles.postTitle,{marginTop:10}]}>{cleanNewsText(item.title) || 'Local news update'}</Text>
+                          {item.image_url ? <Image source={{uri:item.image_url}} style={[styles.feedImage,{marginTop:10}]} resizeMode="cover" /> : null}
                           {cleanNewsText(item.summary) ? <Text style={[styles.infoText,{marginTop:7}]}>{cleanNewsText(item.summary).slice(0,260)}{cleanNewsText(item.summary).length > 260 ? '…' : ''}</Text> : <Text style={[styles.infoText,{marginTop:7}]}>Is khabar ki short detail abhi available nahi hai. Read more par available information dekhein.</Text>}
                           <Text style={[styles.badgeText,{marginTop:10}]}>{cleanNewsText(item.source_name) || 'News source'} · {item.published_at ? new Date(item.published_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}) : 'Recent'}</Text>
                           <TouchableOpacity style={[styles.acceptGlass,{marginTop:12,alignSelf:'flex-start'}]} onPress={() => setSelectedNewsArticle({...item,title:cleanNewsText(item.title),summary:cleanNewsText(item.summary),source_name:cleanNewsText(item.source_name)})}>
@@ -1731,6 +1732,21 @@ function AppContent() {
                           {post.user_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(post.user_id, { postId: post.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(post.user_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
                         </View>
                       ))}
+                      {feedCategory === 'all' ? localNews.filter(item => (!searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(item => (
+                        <View key={'all-news-' + (item.id || item.article_url)} style={styles.postCard}>
+                          <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
+                            <Text style={{color:'#34D399',fontSize:10,fontWeight:'900',letterSpacing:0.8}}>BIHAR · LOCAL NEWS</Text>
+                            <Text style={styles.badgeText}>{item.published_at ? new Date(item.published_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}) : 'Latest'}</Text>
+                          </View>
+                          <Text style={[styles.postTitle,{marginTop:10}]}>{cleanNewsText(item.title) || 'Local news update'}</Text>
+                          {item.image_url ? <Image source={{uri:item.image_url}} style={[styles.feedImage,{marginTop:10}]} resizeMode="cover" /> : null}
+                          {cleanNewsText(item.summary) ? <Text style={[styles.infoText,{marginTop:7}]}>{cleanNewsText(item.summary).slice(0,240)}{cleanNewsText(item.summary).length > 240 ? '…' : ''}</Text> : null}
+                          <Text style={[styles.badgeText,{marginTop:10}]}>{cleanNewsText(item.source_name) || 'News source'} · {item.published_at ? new Date(item.published_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}) : 'Recent'}</Text>
+                          <TouchableOpacity style={[styles.acceptGlass,{marginTop:12,alignSelf:'flex-start'}]} onPress={() => setSelectedNewsArticle({...item,title:cleanNewsText(item.title),summary:cleanNewsText(item.summary),content:cleanNewsText(item.content),source_name:cleanNewsText(item.source_name)})}>
+                            <Text style={styles.acceptText}>Read more ↓</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )) : null}
                     </>
                   ) : (
                     <>
@@ -2192,7 +2208,8 @@ function AppContent() {
             <ScrollView showsVerticalScrollIndicator>
               <Text style={{color:'#34D399',fontSize:11,fontWeight:'800',marginBottom:8}}>{selectedNewsArticle?.source_name || 'News source'} · {selectedNewsArticle?.published_at ? new Date(selectedNewsArticle.published_at).toLocaleString('en-IN') : 'Latest'}</Text>
               <Text style={{color:'#F5F7FA',fontSize:21,fontWeight:'900',lineHeight:29,marginBottom:14}}>{selectedNewsArticle?.title || 'Local news'}</Text>
-              <Text style={{color:'#D8E2E8',fontSize:15,lineHeight:24}}>{selectedNewsArticle?.summary || 'Is khabar ka poora article text RSS/API se available nahi hai. Original publisher ke page par poori report padh sakte hain.'}</Text>
+              {selectedNewsArticle?.image_url ? <Image source={{uri:selectedNewsArticle.image_url}} style={[styles.feedImage,{marginBottom:14}]} resizeMode="cover" /> : null}
+              <Text style={{color:'#D8E2E8',fontSize:15,lineHeight:24}}>{cleanNewsText(selectedNewsArticle?.content) || cleanNewsText(selectedNewsArticle?.summary) || 'Is khabar ka full text provider se available nahi hai. Neeche original publisher ka link khol kar poori report padh sakte hain.'}</Text>
               <TouchableOpacity style={[styles.primaryButton,{marginTop:22,marginBottom:12}]} onPress={() => {
                 const url=selectedNewsArticle?.article_url;
                 if(url && (url.startsWith('https://') || url.startsWith('http://'))) Linking.openURL(url).catch(() => Alert.alert('Link open nahi hua','Original article dobara try karein.'));
