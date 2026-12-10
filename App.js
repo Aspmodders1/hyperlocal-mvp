@@ -830,12 +830,36 @@ function AppContent() {
     }
   }
 
+  const KARMIC_SHARE_URL = 'https://aspmodders1.website';
+
+  function buildKarmicShareMessage({ kind, title, description, author, area, distance }) {
+    const lines = [
+      kind === 'favour' ? 'Karmic · Nearby Favour' : 'Karmic · Community Post',
+      title || (kind === 'favour' ? 'Nearby favour request' : 'Community update'),
+      author ? 'By: ' + author : null,
+      area ? 'Area: ' + area : null,
+      typeof distance === 'number' && Number.isFinite(distance) ? 'Distance: ' + distance.toFixed(1) + ' km' : null,
+      description ? String(description).trim().slice(0, 500) : null,
+      'Join Karmic: ' + KARMIC_SHARE_URL,
+    ].filter(Boolean);
+    return lines.join('\n');
+  }
+
   async function shareFavourRequest(request) {
     if (!request?.id) return;
     try {
+      const distance = request && coords
+        ? distanceKm(coords, { latitude: Number(request.latitude), longitude: Number(request.longitude) })
+        : null;
       await Share.share({
-        message: `${request.title || 'Nearby favour on Karmic'}${request.description ? '\n' + request.description : ''}\nCoordinate safely with your nearby community. Join Karmic: https://aspmodders1.website`,
-        url: 'https://aspmodders1.website',
+        message: buildKarmicShareMessage({
+          kind: 'favour',
+          title: request.title,
+          description: request.description,
+          author: request.requesterProfile?.display_name || 'Karmic member',
+          area: request.requesterProfile?.location_label || request.requesterProfile?.area || null,
+          distance,
+        }),
       });
     } catch (error) {
       Alert.alert('Share nahi hua', error?.message || 'Please try again.');
@@ -845,10 +869,15 @@ function AppContent() {
   async function sharePost(post) {
     if (!post?.id) return;
     try {
-      const shareUrl = 'https://aspmodders1.website';
       const result = await Share.share({
-        message: `${post.title || 'Karmic community post'}${post.description ? '\n' + post.description : ''}\nSee this nearby post on Karmic. Join the community: ${shareUrl}`,
-        url: shareUrl,
+        message: buildKarmicShareMessage({
+          kind: 'post',
+          title: post.title,
+          description: post.description,
+          author: post.profile?.display_name || post.profile?.handle || 'Karmic member',
+          area: post.profile?.location_label || post.profile?.area || null,
+          distance: typeof post.distance === 'number' ? post.distance : null,
+        }),
       });
       if (result.action !== Share.sharedAction) return;
       const { error } = await supabase.from('local_post_shares').insert({ post_id: post.id, user_id: session.user.id });
