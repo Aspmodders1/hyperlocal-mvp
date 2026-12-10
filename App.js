@@ -1702,7 +1702,7 @@ function AppContent() {
                               <Text style={styles.postAuthor}>{post.profile?.display_name || 'Karmic member'}  ✦</Text>
                               <Text style={styles.badgeText}>@{post.profile?.handle || 'karmic.member'} · {post.profile?.public_id || 'ASP ID loading'} · {new Date(post.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text>
                               <Text style={styles.badgeText}>⌖ {post.profile?.location_label || 'Nearby'}{typeof post.distance === 'number' ? ' · '+post.distance.toFixed(1)+' km' : ''} · {reputationBadge(post.profile)} {Number(post.profile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
-                            </View>
+                            </TouchableOpacity>
                             <View style={{alignItems:'flex-end',gap:4}}><Text style={styles.postDistance}>{typeof post.distance === 'number' ? post.distance.toFixed(1) + ' km' : 'Community'}</Text><TouchableOpacity hitSlop={8} onPress={() => Alert.alert('Post options', 'Is post ke liye kya karna hai?', [{text:'Report',onPress:()=>showReportOptions(post.user_id,{postId:post.id})},{text:'Block user',onPress:()=>blockUser(post.user_id)},{text:'Cancel',style:'cancel'}])}><Text style={{color:'#A7B1BC',fontSize:19,fontWeight:'900'}}>•••</Text></TouchableOpacity></View>
                           </View>
                           <View style={{alignSelf:'flex-start',paddingHorizontal:10,paddingVertical:5,borderRadius:12,backgroundColor:'#071426',borderWidth:1,borderColor:'#19365B',marginTop:8}}><Text style={{color:'#F4C95D',fontSize:10,fontWeight:'800'}}>{String(post.category || 'Community').toUpperCase()}</Text></View>
