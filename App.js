@@ -111,7 +111,7 @@ class KarmicErrorBoundary extends React.Component {
 
 
 function decodeNewsEntities(value) {
-  return String(value || '').replace(/&(#x[0-9a-f]+|#\\d+|amp|quot|apos|#39|lt|gt|nbsp);/gi, (match, entity) => {
+  return String(value || '').replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|#39|lt|gt|nbsp);/gi, (match, entity) => {
     const key = entity.toLowerCase();
     if (key === 'amp') return '&'; if (key === 'quot') return '"';
     if (key === 'apos' || key === '#39') return "'"; if (key === 'lt') return '<';
@@ -123,11 +123,11 @@ function decodeNewsEntities(value) {
 }
 function cleanNewsText(value) {
   let text = decodeNewsEntities(value);
-  text = text.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/gi, '$1');
-  text = text.replace(/<(script|style)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, ' ');
-  text = text.replace(/<a\\b[^>]*>([\\s\\S]*?)<\\/a>/gi, '$1');
+  text = text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1');
+  text = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  text = text.replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, '$1');
   text = text.replace(/<[^>]*>/g, ' ');
-  return decodeNewsEntities(text).replace(/\\s+/g, ' ').trim();
+  return decodeNewsEntities(text).replace(/\s+/g, ' ').trim();
 }
 
 export default function App() {
@@ -1871,7 +1871,7 @@ function AppContent() {
               <Text style={{color:'#D8E2E8',fontSize:15,lineHeight:24}}>{selectedNewsArticle?.summary || 'Is khabar ka poora article text RSS/API se available nahi hai. Original publisher ke page par poori report padh sakte hain.'}</Text>
               <TouchableOpacity style={[styles.primaryButton,{marginTop:22,marginBottom:12}]} onPress={() => {
                 const url=selectedNewsArticle?.article_url;
-                if(url && /^https?:\\/\\//i.test(url)) Linking.openURL(url).catch(() => Alert.alert('Link open nahi hua','Original article dobara try karein.'));
+                if(url && /^https?:\/\/i.test(url)) Linking.openURL(url).catch(() => Alert.alert('Link open nahi hua','Original article dobara try karein.'));
                 else Alert.alert('Link available nahi','Is news ka original link abhi available nahi hai.');
               }}><Text style={styles.primaryText}>Open original article ↗</Text></TouchableOpacity>
             </ScrollView>
