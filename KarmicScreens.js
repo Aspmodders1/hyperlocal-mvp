@@ -12,7 +12,7 @@ function Tag({children, gold=false}) { return <View style={[pill,{marginRight:7,
 function Heading({children, right}) { return <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:12}}><Text style={{color:C.text,fontSize:17,fontWeight:'800'}}>{children}</Text>{right}</View>; }
 function Action({label,onPress,primary=false}) { return <TouchableOpacity onPress={onPress} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:12,borderRadius:14,backgroundColor:primary?C.gold:'#0B1424',borderWidth:1,borderColor:primary?C.gold:C.border}}><Text style={{color:primary?'#17130A':C.text,fontWeight:'800',fontSize:12}}>{label}</Text></TouchableOpacity>; }
 
-export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,reputation,walletBalance,monthlyCoinsRemaining,skills=[],interests=[],badges=[],completedCount=0,trustCount=0,posts=[],requests=[],savedPosts=[],tab='posts',onTab,onEdit,onChooseAvatar,onChooseCover,onWallet,onSignOut,onLike,onShare,onTip,onBookmark,onOpenMedia,loading=false}) {
+export function ProfileScreen({publicId,profileName,handle,avatarUrl,coverUrl,bio,area,reputation,walletBalance,monthlyCoinsRemaining,skills=[],interests=[],badges=[],completedCount=0,trustCount=0,posts=[],requests=[],savedPosts=[],tab='posts',onTab,onEdit,onChooseAvatar,onChooseCover,onWallet,onSignOut,onLike,onShare,onTip,onBookmark,onOpenMedia,loading=false}) {
   const selected = tab==='requests'?requests:tab==='saved'?savedPosts:posts;
   const score = n => Number(n||0).toFixed(1);
   return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:28}}>
@@ -29,6 +29,7 @@ export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,re
     <View style={{paddingHorizontal:5,paddingTop:10,paddingBottom:15}}>
       <Text style={{color:C.text,fontSize:25,fontWeight:'800'}}>{profileName||'Community member'} <Text style={{color:C.blue,fontSize:17}}>✦</Text></Text>
       <Text style={{color:C.muted,fontSize:12,marginTop:2}}>@{handle||'karmic.member'}</Text>
+      <Text style={{color:C.gold,fontSize:11,fontWeight:'900',marginTop:4}}>Karmic ID: {publicId||'Generating...'}</Text>
       <Text style={{color:C.gold,fontSize:12,marginTop:8}}>⌖ {area||'Location not added'}  •  10 km zone</Text>
       <Text style={{color:C.emerald,fontSize:11,fontWeight:'800',marginTop:7}}>✦ {Number(trustCount||0).toLocaleString('en-IN')} Trust Points received</Text>
       <Text style={{color:'#D2DCE8',fontSize:14,lineHeight:21,marginTop:10}}>{bio||'Add a short introduction to your neighbourhood profile.'}</Text>
