@@ -177,7 +177,7 @@ function AppContent() {
   const [profileInterests, setProfileInterests] = useState([]);
   const [profileBadges, setProfileBadges] = useState([]);
   const [profileEditing, setProfileEditing] = useState(false);
-  const [profileDraft, setProfileDraft] = useState({ displayName: '', handle: '', bio: '', area: '', skills: '', interests: '', badges: '' });
+  const [profileDraft, setProfileDraft] = useState({ displayName: '', handle: '', avatarUrl: '', coverUrl: '', bio: '', area: '', skills: '', interests: '', badges: '' });
   const [profileActivity, setProfileActivity] = useState({ completedCount: 0, recent: [] });
   const [ratingDraft, setRatingDraft] = useState({ bodyLanguage: 5, style: 5, reputation: 5 });
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
@@ -303,6 +303,8 @@ function AppContent() {
     setProfileDraft({
       displayName: profileName || '',
       handle: profileHandle || '',
+      avatarUrl: profileAvatarUrl || '',
+      coverUrl: profileCoverUrl || '',
       bio: profileBio || '',
       area: profileArea || '',
       skills: profileSkills.join(', '),
@@ -1509,6 +1511,10 @@ function AppContent() {
                       <TextInput value={profileDraft.displayName} onChangeText={value => setProfileDraft(current => ({ ...current, displayName: value }))} placeholder="Your display name" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={40} />
                       <Text style={styles.profileFieldLabel}>PROFILE HANDLE</Text>
                       <TextInput value={profileDraft.handle} onChangeText={value => setProfileDraft(current => ({ ...current, handle: value }))} placeholder="your.handle" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={24} autoCapitalize="none" />
+                      <Text style={styles.profileFieldLabel}>PROFILE PHOTO URL</Text>
+                      <TextInput value={profileDraft.avatarUrl} onChangeText={value => setProfileDraft(current => ({ ...current, avatarUrl: value }))} placeholder="https://..." placeholderTextColor="#77808f" style={styles.profileFieldInput} autoCapitalize="none" />
+                      <Text style={styles.profileFieldLabel}>COVER PHOTO URL</Text>
+                      <TextInput value={profileDraft.coverUrl} onChangeText={value => setProfileDraft(current => ({ ...current, coverUrl: value }))} placeholder="https://..." placeholderTextColor="#77808f" style={styles.profileFieldInput} autoCapitalize="none" />
                       <Text style={styles.profileFieldLabel}>BIO · UP TO 160 CHARACTERS</Text>
                       <TextInput value={profileDraft.bio} onChangeText={value => setProfileDraft(current => ({ ...current, bio: value }))} placeholder="A little about you..." placeholderTextColor="#77808f" style={[styles.profileFieldInput, styles.multiline]} multiline maxLength={160} />
                       <Text style={styles.profileFieldLabel}>LOCATION / AREA LABEL</Text>
