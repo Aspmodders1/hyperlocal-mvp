@@ -67,7 +67,7 @@ jobs:
           if [ ! -s "$APK" ]; then echo "::error::Debug APK was not generated"; exit 1; fi
           ls -lh "$APK"
           unzip -l "$APK" > /tmp/apk-contents.txt
-          if ! grep -Eq 'assets/(index\\.android\\.bundle|.*\\.bundle)$' /tmp/apk-contents.txt; then
+          if ! grep -Eq 'assets/(index\.android\.bundle|.*\.bundle)$' /tmp/apk-contents.txt; then
             echo "::error::Embedded React Native JavaScript bundle not found"
             cat /tmp/apk-contents.txt | grep -E 'assets/|bundle' | head -80
             exit 1
