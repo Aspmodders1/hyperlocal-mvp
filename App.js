@@ -2,7 +2,7 @@ import 'react-native-url-polyfill/auto';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView,
-  ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
+  ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
 import WebView from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -132,6 +132,13 @@ function AppContent() {
   const [postDescription, setPostDescription] = useState('');
   const [postCategory, setPostCategory] = useState('general');
   const [postMedia, setPostMedia] = useState(null);
+  const [mediaViewerPost, setMediaViewerPost] = useState(null);
+  const [walletVisible, setWalletVisible] = useState(false);
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [monthlyCoinsRemaining, setMonthlyCoinsRemaining] = useState(0);
+  const [walletTransactions, setWalletTransactions] = useState([]);
+  const [coinTargetPost, setCoinTargetPost] = useState(null);
+  const [coinAmount, setCoinAmount] = useState('50');
   const [feedLoading, setFeedLoading] = useState(false);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
@@ -177,6 +184,7 @@ function AppContent() {
       loadMilestone4(user.id),
       loadNotifications(user.id),
       loadBlockedUsers(user.id),
+      loadWallet(user.id),
     ]);
     const failures = results.filter(result => result.status === 'rejected')
       .map(result => result.reason?.message || String(result.reason));
@@ -328,6 +336,20 @@ function AppContent() {
     }
   }
 
+  async function loadWallet(userId = session?.user?.id) {
+    if (!userId) return;
+    const { data, error } = await supabase.rpc('ensure_monthly_karmic_coins');
+    if (error) throw error;
+    const wallet = Array.isArray(data) ? data[0] : data;
+    setWalletBalance(Number(wallet?.balance || 0));
+    setMonthlyCoinsRemaining(Number(wallet?.monthly_free_remaining || 0));
+    const { data: ledger, error: ledgerError } = await supabase.from('karmic_coin_ledger')
+      .select('id,delta,transaction_type,description,created_at')
+      .order('created_at', { ascending: false }).limit(8);
+    if (ledgerError) throw ledgerError;
+    setWalletTransactions(ledger || []);
+  }
+
   async function loadProfileSummary(userId = session?.user?.id) {
     if (!userId) return;
     const [countResult, recentResult] = await Promise.all([
@@ -411,6 +433,28 @@ function AppContent() {
         .order('created_at', { ascending: false })
         .limit(100);
       if (error) throw error;
+      const postIds = (data || []).map(post => post.id).filter(Boolean);
+      let likes = [];
+      let shares = [];
+      if (postIds.length) {
+        const [likesResult, sharesResult] = await Promise.all([
+          supabase.from('local_post_likes').select('post_id,user_id').in('post_id', postIds),
+          supabase.from('local_post_shares').select('post_id').in('post_id', postIds),
+        ]);
+        if (likesResult.error) throw likesResult.error;
+        if (sharesResult.error) throw sharesResult.error;
+        likes = likesResult.data || [];
+        shares = sharesResult.data || [];
+      }
+      const shareCounts = shares.reduce((counts, row) => {
+        counts[row.post_id] = (counts[row.post_id] || 0) + 1;
+        return counts;
+      }, {});
+      const likedPostIds = new Set(likes.filter(row => row.user_id === userId).map(row => row.post_id));
+      const likeCounts = likes.reduce((counts, row) => {
+        counts[row.post_id] = (counts[row.post_id] || 0) + 1;
+        return counts;
+      }, {});
       const blockResult = userId ? await supabase.from('user_blocks').select('blocked_user_id').eq('blocker_id', userId) : { data: [] };
       const hiddenIds = (blockResult.data || []).map(row => row.blocked_user_id);
       setBlockedUserIds(hiddenIds);
@@ -418,6 +462,9 @@ function AppContent() {
       const visible = (data || []).filter(post => !hiddenIds.includes(post.user_id)).map(post => ({
         ...post,
         profile: profiles[post.user_id] || null,
+        likesCount: likeCounts[post.id] || 0,
+        likedByMe: likedPostIds.has(post.id),
+        sharesCount: shareCounts[post.id] || 0,
         distance: location ? distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) : null,
       }));
       setPosts(visible);
@@ -520,6 +567,26 @@ function AppContent() {
     ]);
   }
 
+  async function recordPostVideo() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Camera permission', 'Video record karne ke liye camera permission allow karein.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['videos'],
+      videoMaxDuration: 60,
+      quality: 0.8,
+    });
+    if (result.canceled || !result.assets?.length) return;
+    const asset = result.assets[0];
+    if (asset.fileSize && asset.fileSize > 20 * 1024 * 1024) {
+      Alert.alert('File badi hai', '20 MB tak ki video record/select karein.');
+      return;
+    }
+    setPostMedia({ ...asset, mediaType: 'video', isRecorded: true });
+  }
+
   async function choosePostMedia() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
@@ -539,6 +606,76 @@ function AppContent() {
       return;
     }
     setPostMedia({ ...asset, mediaType: asset.type === 'video' ? 'video' : 'image' });
+  }
+
+  async function togglePostLike(post) {
+    if (!post?.id || !session?.user?.id) return;
+    const wasLiked = !!post.likedByMe;
+    const query = supabase.from('local_post_likes');
+    const result = wasLiked
+      ? await query.delete().eq('post_id', post.id).eq('user_id', session.user.id)
+      : await query.insert({ post_id: post.id, user_id: session.user.id });
+    if (result.error && result.error.code !== '23505') {
+      Alert.alert('Like update nahi hua', result.error.message);
+      return;
+    }
+    setPosts(current => current.map(item => item.id === post.id ? {
+      ...item, likedByMe: !wasLiked,
+      likesCount: Math.max(0, Number(item.likesCount || 0) + (wasLiked ? -1 : 1)),
+    } : item));
+  }
+
+  async function sharePost(post) {
+    if (!post?.id) return;
+    try {
+      const result = await Share.share({
+        message: `${post.title || 'Karmic community post'}${post.description ? '\\n' + post.description : ''}\\nKarmic community`,
+      });
+      if (result.action !== Share.sharedAction) return;
+      const { error } = await supabase.from('local_post_shares').insert({ post_id: post.id, user_id: session.user.id });
+      if (error) throw error;
+      setPosts(current => current.map(item => item.id === post.id ? { ...item, sharesCount: Number(item.sharesCount || 0) + 1 } : item));
+    } catch (error) {
+      Alert.alert('Share record nahi hua', error?.message || 'Please try again.');
+    }
+  }
+
+  async function sendCoinToPost() {
+    const amount = Number.parseInt(coinAmount, 10);
+    if (!coinTargetPost?.id || !Number.isInteger(amount) || amount < 1 || amount > 10000) {
+      Alert.alert('Coin amount check karein', '1 se 10,000 coins ke beech amount enter karein.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.from('karmic_coin_transfers').insert({
+        sender_id: session.user.id,
+        recipient_id: coinTargetPost.user_id,
+        post_id: coinTargetPost.id,
+        amount,
+      });
+      if (error) throw error;
+      await loadWallet();
+      setCoinTargetPost(null);
+      Alert.alert('Coins sent', `${amount} Karmic Coins post creator ko bhej diye gaye.`);
+    } catch (error) {
+      if (String(error?.message || '').toLowerCase().includes('insufficient')) {
+        await loadWallet();
+        Alert.alert('Coins kam hain', 'Wallet me itne coins available nahi hain.');
+      } else {
+        Alert.alert('Coins send nahi hue', error?.message || 'Please try again.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function showCoinPurchaseInfo(packCoins, priceInr) {
+    Alert.alert(
+      'Payment gateway pending',
+      `${packCoins.toLocaleString('en-IN')} coins · ₹${priceInr}. Payment provider credentials/webhook abhi connect nahi hain. Payment verify hone se pehle coins credit nahi honge.`,
+      [{ text: 'OK' }]
+    );
   }
 
   async function createPost() {
@@ -995,6 +1132,9 @@ function AppContent() {
                   <View style={styles.logo}><Text style={styles.logoText}>✦</Text></View>
                   <Text style={styles.brand}>Karmic</Text>
                 </View>
+                <TouchableOpacity style={styles.walletPill} onPress={() => { setWalletVisible(true); loadWallet().catch(error => Alert.alert('Wallet load nahi hua', error.message)); }}>
+                  <Text style={styles.walletPillText}>◈ {walletBalance.toLocaleString('en-IN')}</Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={styles.locationPill} onPress={enableLocation} disabled={busy}>
                   <Text style={styles.locationPillText}>◎ {coords ? 'Within 10 km' : 'Enable location'}</Text>
                 </TouchableOpacity>
@@ -1038,9 +1178,14 @@ function AppContent() {
                           </View>
                           {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
                           {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
-                          {post.media_type === 'image' && post.media_url ? <Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /> : null}
-                          {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => Linking.openURL(post.media_url)}><Text style={styles.videoText}>▶ Play video</Text></TouchableOpacity> : null}
+                          {post.media_type === 'image' && post.media_url ? <TouchableOpacity activeOpacity={0.92} onPress={() => setMediaViewerPost(post)}><Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /></TouchableOpacity> : null}
+                          {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => setMediaViewerPost(post)}><Text style={styles.videoText}>▶ Open full-screen video</Text></TouchableOpacity> : null}
                           <Text style={styles.postDate}>{new Date(post.created_at).toLocaleDateString()} · {new Date(post.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
+                          <View style={styles.postActionRow}>
+                            <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostLike(post)}><Text style={[styles.postActionText, post.likedByMe && styles.postActionActive]}>{post.likedByMe ? '♥ Liked' : '♡ Like'} · {post.likesCount || 0}</Text></TouchableOpacity>
+                            <TouchableOpacity style={styles.postActionButton} onPress={() => sharePost(post)}><Text style={styles.postActionText}>↗ Share · {post.sharesCount || 0}</Text></TouchableOpacity>
+                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◈ Send Coin</Text></TouchableOpacity> : null}
+                          </View>
                           {post.user_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(post.user_id, { postId: post.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(post.user_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
                         </View>
                       ))}
@@ -1204,7 +1349,8 @@ function AppContent() {
                     <TextInput value={postDescription} onChangeText={setPostDescription} placeholder="What's happening around you?" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
                     <TextInput value={postCategory} onChangeText={setPostCategory} placeholder="Category" placeholderTextColor="#77808f" style={styles.input} maxLength={30} />
                     <TouchableOpacity style={styles.glassButton} onPress={choosePostMedia} disabled={busy}><Text style={styles.secondaryText}>＋ Add photo or video</Text></TouchableOpacity>
-                    {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}</Text> : null}
+                    <TouchableOpacity style={styles.glassButton} onPress={recordPostVideo} disabled={busy}><Text style={styles.secondaryText}>● Record a video (up to 60 sec)</Text></TouchableOpacity>
+                    {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}{postMedia.isRecorded ? ' · recorded' : ''}</Text> : null}
                     <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location'}</Text></TouchableOpacity>
                     <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
                       {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish post</Text>}
@@ -1370,6 +1516,74 @@ function AppContent() {
         </KeyboardAvoidingView>
         </Modal>
       </KeyboardAvoidingView>
+        <Modal visible={!!mediaViewerPost} transparent animationType="fade" onRequestClose={() => setMediaViewerPost(null)}>
+          <View style={styles.mediaViewerRoot}>
+            <TouchableOpacity style={styles.mediaViewerClose} onPress={() => setMediaViewerPost(null)}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+            {mediaViewerPost?.media_type === 'image' ? (
+              <Image source={{ uri: mediaViewerPost.media_url }} style={styles.mediaViewerImage} resizeMode="contain" />
+            ) : mediaViewerPost?.media_type === 'video' ? (
+              <WebView
+                style={styles.mediaViewerVideo}
+                originWhitelist={['*']}
+                javaScriptEnabled={false}
+                mediaPlaybackRequiresUserAction={false}
+                source={{ html: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh"><video controls autoplay playsinline style="width:100%;height:100%;object-fit:contain" src="' + String(mediaViewerPost.media_url || '').replace(/"/g, '&quot;') + '"></video></body></html>' }}
+              />
+            ) : null}
+          </View>
+        </Modal>
+        <Modal visible={walletVisible} transparent animationType="slide" onRequestClose={() => setWalletVisible(false)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHeadingRow}>
+                <View><Text style={styles.modalEyebrow}>KARMIC COINS</Text><Text style={styles.modalTitle}>Your wallet</Text></View>
+                <TouchableOpacity onPress={() => setWalletVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+              </View>
+              <View style={styles.walletBalanceCard}>
+                <Text style={styles.walletCaption}>AVAILABLE BALANCE</Text>
+                <Text style={styles.walletBalanceValue}>◈ {walletBalance.toLocaleString('en-IN')}</Text>
+                <Text style={styles.walletMonthlyText}>{monthlyCoinsRemaining.toLocaleString('en-IN')} monthly free coins remaining</Text>
+              </View>
+              <Text style={styles.postTitle}>Coin packs</Text>
+              {[[500,12],[1000,20],[2500,45],[5000,80]].map(([coins,price]) => (
+                <TouchableOpacity key={coins} style={styles.walletPackRow} onPress={() => showCoinPurchaseInfo(coins,price)}>
+                  <View><Text style={styles.walletPackTitle}>{coins.toLocaleString('en-IN')} Coins</Text><Text style={styles.walletPackSub}>One-time pack · Payment verification required</Text></View>
+                  <Text style={styles.walletPackPrice}>₹{price}</Text>
+                </TouchableOpacity>
+              ))}
+              <Text style={styles.walletNotice}>Coins are credited only after a verified payment. Payment gateway is not connected yet.</Text>
+              <Text style={styles.postTitle}>Recent activity</Text>
+              <ScrollView style={{ maxHeight: 150 }}>
+                {walletTransactions.map(item => (
+                  <View key={item.id} style={styles.walletLedgerRow}>
+                    <Text style={styles.infoText}>{item.description || item.transaction_type.replace(/_/g,' ')}</Text>
+                    <Text style={[styles.walletLedgerAmount, item.delta > 0 ? styles.postActionActive : null]}>{item.delta > 0 ? '+' : ''}{item.delta}</Text>
+                  </View>
+                ))}
+                {!walletTransactions.length ? <Text style={styles.emptyStateText}>No wallet activity yet</Text> : null}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+        <Modal visible={!!coinTargetPost} transparent animationType="slide" onRequestClose={() => setCoinTargetPost(null)}>
+          <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+            <View style={styles.modalBackdrop}>
+              <View style={styles.modalSheet}>
+                <View style={styles.modalHeadingRow}>
+                  <View><Text style={styles.modalEyebrow}>SEND A THANK YOU</Text><Text style={styles.modalTitle}>Karmic Coins</Text></View>
+                  <TouchableOpacity onPress={() => setCoinTargetPost(null)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+                </View>
+                <Text style={styles.infoText}>Send coins to {coinTargetPost?.profile?.display_name || 'this post creator'}.</Text>
+                <Text style={styles.label}>Coin amount</Text>
+                <TextInput value={coinAmount} onChangeText={setCoinAmount} keyboardType="number-pad" maxLength={5} style={styles.input} placeholder="50" placeholderTextColor="#81838B" />
+                <Text style={styles.walletMonthlyText}>Wallet balance: ◈ {walletBalance.toLocaleString('en-IN')}</Text>
+                <TouchableOpacity style={styles.primaryButton} onPress={sendCoinToPost} disabled={busy}>
+                  {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Send coins</Text>}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
     </SafeAreaView>
   );
 }
@@ -1430,6 +1644,27 @@ const styles = StyleSheet.create({
   videoCard:{height:160,borderRadius:14,marginTop:10,backgroundColor:'rgba(255,255,255,0.09)',alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:'rgba(255,255,255,0.20)'},
   videoText:{color:'#34D399',fontWeight:'800',fontSize:15},
   postDate:{color:'#8995A2',fontSize:10,marginTop:9},
+  postActionRow:{flexDirection:'row',flexWrap:'wrap',gap:7,marginTop:11},
+  postActionButton:{minHeight:36,paddingHorizontal:10,paddingVertical:7,borderRadius:11,backgroundColor:'rgba(255,255,255,0.06)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)',justifyContent:'center'},
+  postActionText:{color:'#C1CAD4',fontSize:10,fontWeight:'800'},
+  postActionActive:{color:'#34D399'},
+  walletPill:{borderRadius:999,paddingHorizontal:8,paddingVertical:7,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.32)'},
+  walletPillText:{color:'#B9F5DC',fontSize:10,fontWeight:'900'},
+  walletBalanceCard:{padding:16,borderRadius:18,backgroundColor:'rgba(52,211,153,0.10)',borderWidth:1,borderColor:'rgba(52,211,153,0.28)',marginBottom:16},
+  walletCaption:{color:'#A7B1BC',fontSize:9,fontWeight:'900',letterSpacing:1.2},
+  walletBalanceValue:{color:'#F5F7FA',fontSize:30,fontWeight:'900',marginTop:7},
+  walletMonthlyText:{color:'#B9F5DC',fontSize:11,fontWeight:'700',marginTop:5},
+  walletPackRow:{minHeight:58,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:13,paddingVertical:10,marginTop:7,borderRadius:13,backgroundColor:'rgba(255,255,255,0.05)',borderWidth:1,borderColor:'rgba(255,255,255,0.12)'},
+  walletPackTitle:{color:'#F5F7FA',fontSize:13,fontWeight:'900'},
+  walletPackSub:{color:'#8995A2',fontSize:9,marginTop:3},
+  walletPackPrice:{color:'#34D399',fontSize:16,fontWeight:'900'},
+  walletNotice:{color:'#A7B1BC',fontSize:10,lineHeight:15,marginTop:10,marginBottom:12},
+  walletLedgerRow:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',paddingVertical:8,borderBottomWidth:1,borderBottomColor:'rgba(255,255,255,0.07)'},
+  walletLedgerAmount:{color:'#F5F7FA',fontSize:12,fontWeight:'900'},
+  mediaViewerRoot:{flex:1,backgroundColor:'#000',justifyContent:'center',alignItems:'center'},
+  mediaViewerClose:{position:'absolute',top:Platform.OS==='android'?34:54,right:18,zIndex:5,width:42,height:42,borderRadius:14,backgroundColor:'rgba(20,24,31,0.88)',alignItems:'center',justifyContent:'center'},
+  mediaViewerImage:{width:'100%',height:'100%'},
+  mediaViewerVideo:{width:'100%',height:'100%',backgroundColor:'#000'},
   acceptGlass:{minHeight:44,paddingHorizontal:16,borderRadius:13,borderWidth:1,borderColor:'rgba(255,255,255,0.20)',backgroundColor:'rgba(52,211,153,0.16)',alignItems:'center',justifyContent:'center',marginTop:10},
   acceptText:{color:'#DDFCEF',fontWeight:'800',fontSize:13},
   acceptDisabled:{backgroundColor:'rgba(255,255,255,0.035)',borderColor:'rgba(255,255,255,0.10)'},
