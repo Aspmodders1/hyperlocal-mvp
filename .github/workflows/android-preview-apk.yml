@@ -1,6 +1,6 @@
 name: Karmic Standalone Android APK
 
-# APK builds are intentionally manual-only. Source polish pushes must never build an APK.
+# APK builds are intentionally manual-only.
 on:
   workflow_dispatch:
 
@@ -45,15 +45,19 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-      - name: Verify JavaScript bundle is packaged inside APK
+      - name: Verify standalone APK
         run: |
           APK="android/app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK" ]; then echo "::error::Release APK was not generated"; exit 1; fi
-          if ! unzip -l "$APK" | grep -E 'assets/index\\.android\\.bundle$'; then
-            echo "::error::index.android.bundle is missing from the APK"
+          if [ ! -s "$APK" ]; then echo "::error::Release APK was not generated"; exit 1; fi
+          echo "APK generated:"
+          ls -lh "$APK"
+          unzip -l "$APK" > /tmp/apk-contents.txt
+          if ! grep -Fq "index.android.bundle" /tmp/apk-contents.txt; then
+            echo "::error::Embedded React Native bundle not found; APK is not standalone"
+            cat /tmp/apk-contents.txt | grep -E 'assets/|bundle' | head -80
             exit 1
           fi
-          echo "Verified: index.android.bundle is embedded in the standalone APK"
+          echo "Verified: JavaScript bundle is embedded in the standalone APK"
       - name: Upload standalone APK artifact
         uses: actions/upload-artifact@v4
         with:
