@@ -1,0 +1,34 @@
+name: Karmic Integration Validation
+
+on:
+  push:
+    branches: [feat/karmic-social-coins]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-expo:
+    name: Validate Expo config and Android JS bundle (no APK)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate Expo config
+        run: |
+          npx expo config --type public --json > /tmp/expo-config.json
+          node -e "JSON.parse(require('fs').readFileSync('/tmp/expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
+      - name: Bundle Android JavaScript (no native build)
+        run: npx expo export --platform android --output-dir /tmp/karmic-export
+      - name: Confirm bundle output
+        run: |
+          test -d /tmp/karmic-export
+          find /tmp/karmic-export -type f | head -30
+          echo "Validation completed. No APK was built."

@@ -1,9 +1,7 @@
 name: Karmic Standalone Android APK
 
-# APK builds are intentionally manual-only.
+# Strict no-APK mode: builds can only be started manually after an explicit request.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
