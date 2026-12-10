@@ -165,6 +165,10 @@ function AppContent() {
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
   const [profileReputation, setProfileReputation] = useState(null);
   const [profileName, setProfileName] = useState('');
+  const [profileHandle, setProfileHandle] = useState('');
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
+  const [profileCoverUrl, setProfileCoverUrl] = useState(null);
+  const [bookmarkedPostIds, setBookmarkedPostIds] = useState([]);
   const [profileBio, setProfileBio] = useState('');
   const [profileArea, setProfileArea] = useState('');
   const [profileSkills, setProfileSkills] = useState([]);
@@ -188,6 +192,7 @@ function AppContent() {
       loadNotifications(user.id),
       loadBlockedUsers(user.id),
       loadWallet(user.id),
+      loadBookmarks(user.id),
     ]);
     const failures = results.filter(result => result.status === 'rejected')
       .map(result => result.reason?.message || String(result.reason));
@@ -267,9 +272,12 @@ function AppContent() {
       }, { onConflict: 'id' });
       if (error) console.warn('Profile setup:', error.message);
       const { data: userProfile, error: profileError } = await supabase.from('users')
-        .select('display_name,bio,location_label,skills,interests,badges').eq('id', user.id).maybeSingle();
+        .select('display_name,handle,avatar_url,cover_url,bio,location_label,skills,interests,badges').eq('id', user.id).maybeSingle();
       if (profileError) console.warn('Profile read:', profileError.message);
       setProfileName(userProfile?.display_name || user.email?.split('@')[0] || 'Community member');
+      setProfileHandle(userProfile?.handle || user.email?.split('@')[0] || 'karmic.member');
+      setProfileAvatarUrl(userProfile?.avatar_url || null);
+      setProfileCoverUrl(userProfile?.cover_url || null);
       setProfileBio(userProfile?.bio || '');
       setProfileArea(userProfile?.location_label || '');
       setProfileSkills(Array.isArray(userProfile?.skills) ? userProfile.skills : []);
@@ -351,6 +359,28 @@ function AppContent() {
       .order('created_at', { ascending: false }).limit(8);
     if (ledgerError) throw ledgerError;
     setWalletTransactions(ledger || []);
+  }
+
+  async function loadBookmarks(userId = session?.user?.id) {
+    if (!userId) return;
+    const { data, error } = await supabase.from('local_post_bookmarks')
+      .select('post_id').eq('user_id', userId);
+    if (error) throw error;
+    setBookmarkedPostIds((data || []).map(row => row.post_id));
+  }
+
+  async function togglePostBookmark(post) {
+    if (!session?.user?.id || !post?.id) return;
+    const exists = bookmarkedPostIds.includes(post.id);
+    try {
+      const result = exists
+        ? await supabase.from('local_post_bookmarks').delete().eq('post_id', post.id).eq('user_id', session.user.id)
+        : await supabase.from('local_post_bookmarks').insert({ post_id: post.id, user_id: session.user.id });
+      if (result.error) throw result.error;
+      setBookmarkedPostIds(current => exists ? current.filter(id => id !== post.id) : [...current, post.id]);
+    } catch (error) {
+      Alert.alert('Save nahi hua', error?.message || 'Please try again.');
+    }
   }
 
   async function loadProfileSummary(userId = session?.user?.id) {
@@ -1189,6 +1219,7 @@ function AppContent() {
                           <View style={styles.postActionRow}>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostLike(post)}><Text style={[styles.postActionText, post.likedByMe && styles.postActionActive]}>{post.likedByMe ? '♥ Liked' : '♡ Like'} · {post.likesCount || 0}</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => sharePost(post)}><Text style={styles.postActionText}>↗ Share · {post.sharesCount || 0}</Text></TouchableOpacity>
+                            <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostBookmark(post)}><Text style={styles.postActionText}>{bookmarkedPostIds.includes(post.id) ? '▣ Saved' : '♧ Save'}</Text></TouchableOpacity>
                             {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◈ Send Coin</Text></TouchableOpacity> : null}
                           </View>
                           {post.user_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(post.user_id, { postId: post.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(post.user_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
@@ -1304,7 +1335,7 @@ function AppContent() {
               ) : viewMode === 'alerts' ? (
                 <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
               ) : (
-                <ProfileScreen profileName={profileName} handle={session?.user?.email?.split('@')[0]} avatarUrl={null} coverUrl={null} bio={profileBio} area={profileArea} reputation={profileReputation} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={[]} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={()=>Alert.alert('Save post','Bookmark support ko next backend step mein connect kar rahe hain.')} />
+                <ProfileScreen profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} />
               )}
             </View>
 
