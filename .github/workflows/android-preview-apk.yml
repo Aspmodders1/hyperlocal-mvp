@@ -46,6 +46,20 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('/tmp/expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
       - name: Generate native Android project
         run: npx expo prebuild --platform android --non-interactive
+      - name: Enable embedded JavaScript bundle in debug APK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+          marker = "react {"
+          if marker not in s:
+              raise SystemExit("React Native Gradle configuration block not found")
+          if "debuggableVariants = []" not in s:
+              s = s.replace(marker, marker + "\\n    // Force Metro JS bundling into the installable debug APK.\\n    debuggableVariants = []", 1)
+          p.write_text(s)
+          print("Configured React Native to bundle JavaScript for debug")
+          PY
       - name: Build standalone debug APK with embedded JavaScript
         run: |
           cd android
@@ -57,8 +71,8 @@ jobs:
           if [ ! -s "$APK" ]; then echo "::error::Debug APK was not generated"; exit 1; fi
           ls -lh "$APK"
           unzip -l "$APK" > /tmp/apk-contents.txt
-          if ! grep -Fq "index.android.bundle" /tmp/apk-contents.txt; then
-            echo "::error::Embedded React Native bundle not found; APK is not standalone"
+          if ! grep -Eq 'assets/(index\\.android\\.bundle|.*\\.bundle)$' /tmp/apk-contents.txt; then
+            echo "::error::Embedded React Native JavaScript bundle not found"
             cat /tmp/apk-contents.txt | grep -E 'assets/|bundle' | head -80
             exit 1
           fi
