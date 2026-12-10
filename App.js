@@ -319,6 +319,45 @@ function AppContent() {
     setProfileEditing(true);
   }
 
+  async function chooseProfileImage(kind) {
+    if (!session?.user?.id || !['avatar', 'cover'].includes(kind)) return;
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Gallery permission', 'Profile photo choose karne ke liye gallery permission allow karein.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: kind === 'avatar' ? [1, 1] : [16, 9],
+        quality: 0.82,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      if (asset.fileSize && asset.fileSize > 20 * 1024 * 1024) {
+        Alert.alert('File badi hai', '20 MB tak ki image select karein.');
+        return;
+      }
+      setBusy(true);
+      const response = await fetch(asset.uri);
+      const fileBuffer = await response.arrayBuffer();
+      const mimeType = asset.mimeType || 'image/jpeg';
+      const extension = (mimeType.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '');
+      const path = session.user.id + '/profile/' + kind + '-' + Date.now() + '.' + extension;
+      const { error: uploadError } = await supabase.storage.from('community-media')
+        .upload(path, fileBuffer, { contentType: mimeType, upsert: false });
+      if (uploadError) throw uploadError;
+      const publicUrl = supabase.storage.from('community-media').getPublicUrl(path).data.publicUrl;
+      setProfileDraft(current => ({ ...current, [kind === 'avatar' ? 'avatarUrl' : 'coverUrl']: publicUrl }));
+      Alert.alert('Image ready', kind === 'avatar' ? 'Profile photo upload ho gayi. Save Profile dabayein.' : 'Cover photo upload ho gayi. Save Profile dabayein.');
+    } catch (error) {
+      Alert.alert('Image upload nahi hui', error?.message || 'Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveProfile() {
     const displayName = String(profileDraft.displayName || '').trim();
     if (displayName.length < 2 || displayName.length > 40) {
@@ -1521,10 +1560,16 @@ function AppContent() {
                       <TextInput value={profileDraft.displayName} onChangeText={value => setProfileDraft(current => ({ ...current, displayName: value }))} placeholder="Your display name" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={40} />
                       <Text style={styles.profileFieldLabel}>PROFILE HANDLE</Text>
                       <TextInput value={profileDraft.handle} onChangeText={value => setProfileDraft(current => ({ ...current, handle: value }))} placeholder="your.handle" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={24} autoCapitalize="none" />
-                      <Text style={styles.profileFieldLabel}>PROFILE PHOTO URL</Text>
-                      <TextInput value={profileDraft.avatarUrl} onChangeText={value => setProfileDraft(current => ({ ...current, avatarUrl: value }))} placeholder="https://..." placeholderTextColor="#77808f" style={styles.profileFieldInput} autoCapitalize="none" />
-                      <Text style={styles.profileFieldLabel}>COVER PHOTO URL</Text>
-                      <TextInput value={profileDraft.coverUrl} onChangeText={value => setProfileDraft(current => ({ ...current, coverUrl: value }))} placeholder="https://..." placeholderTextColor="#77808f" style={styles.profileFieldInput} autoCapitalize="none" />
+                      <Text style={styles.profileFieldLabel}>PROFILE PHOTO</Text>
+                      <TouchableOpacity style={styles.glassButton} onPress={() => chooseProfileImage('avatar')} disabled={busy}>
+                        <Text style={styles.secondaryText}>{profileDraft.avatarUrl ? '✓ Profile photo selected · Change photo' : '＋ Choose profile photo from gallery'}</Text>
+                      </TouchableOpacity>
+                      {profileDraft.avatarUrl ? <Image source={{uri:profileDraft.avatarUrl}} style={{width:76,height:76,borderRadius:40,marginBottom:12,borderWidth:2,borderColor:'#34D399'}} /> : null}
+                      <Text style={styles.profileFieldLabel}>COVER PHOTO</Text>
+                      <TouchableOpacity style={styles.glassButton} onPress={() => chooseProfileImage('cover')} disabled={busy}>
+                        <Text style={styles.secondaryText}>{profileDraft.coverUrl ? '✓ Cover photo selected · Change cover' : '＋ Choose cover photo from gallery'}</Text>
+                      </TouchableOpacity>
+                      {profileDraft.coverUrl ? <Image source={{uri:profileDraft.coverUrl}} style={{width:'100%',height:100,borderRadius:12,marginBottom:12}} resizeMode="cover" /> : null}
                       <Text style={styles.profileFieldLabel}>BIO · UP TO 160 CHARACTERS</Text>
                       <TextInput value={profileDraft.bio} onChangeText={value => setProfileDraft(current => ({ ...current, bio: value }))} placeholder="A little about you..." placeholderTextColor="#77808f" style={[styles.profileFieldInput, styles.multiline]} multiline maxLength={160} />
                       <Text style={styles.profileFieldLabel}>LOCATION / AREA LABEL</Text>
