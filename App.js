@@ -1160,7 +1160,7 @@ function AppContent() {
       .map(item => ({ type: 'request', id: item.id, title: item.title, reward: Number(item.tip_amount || 0), lat: Number(item.latitude), lng: Number(item.longitude) }));
     const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords, area: profileArea }).replace(/</g, '\\u003c');
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
-  }, [posts, favorRequests, coords, radarZone]);
+  }, [posts, favorRequests, coords, radarZone, profileArea]);
 
   const requestCategoryOptions = useMemo(() => {
     const categories = [...new Set(favorRequests.map(item => String(item.category || 'general').trim()).filter(Boolean))];
