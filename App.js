@@ -42,7 +42,7 @@ const MAP_HTML = [
   'if(data.coords&&Number.isFinite(data.coords.latitude)&&Number.isFinite(data.coords.longitude)){',
   'const center=[data.coords.latitude,data.coords.longitude];',
   '[2000,5000,10000].forEach(function(radius){L.circle(center,{renderer:renderer,radius:radius,color:"#34D399",weight:1,opacity:0.45,fill:false,dashArray:"5 7"}).addTo(map);});',
-  'L.circleMarker(center,{renderer:renderer,radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map).bindTooltip("YOU",{permanent:true,direction:"top",className:"karmic-you"});bounds.push(center);}',
+  'L.circleMarker(center,{renderer:renderer,radius:8,color:"#0B0E14",weight:2,fillColor:"#34D399",fillOpacity:1}).addTo(map).bindTooltip("YOU · "+(data.area||"Your area"),{permanent:true,direction:"top",className:"karmic-you"});bounds.push(center);}',
   '(data.items||[]).forEach(function(item){if(!Number.isFinite(item.lat)||!Number.isFinite(item.lng))return;',
   'const isRequest=item.type==="request";const marker=L.circleMarker([item.lat,item.lng],{renderer:renderer,radius:7,color:"#0B0E14",weight:2,fillColor:isRequest?"#F4C95D":"#34D399",fillOpacity:1}).addTo(map);',
   'const label=(item.title|| (isRequest?"Open favour":"Community post"))+(isRequest&&item.reward>0?" · "+item.reward+" coins":"");marker.bindTooltip(label,{direction:"top"});',
@@ -1119,7 +1119,7 @@ function AppContent() {
       .map(post => ({ type: 'post', id: post.id, title: post.title, lat: Number(post.latitude), lng: Number(post.longitude) }));
     const requestPins = favorRequests.filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && isNearby(item))
       .map(item => ({ type: 'request', id: item.id, title: item.title, reward: Number(item.tip_amount || 0), lat: Number(item.latitude), lng: Number(item.longitude) }));
-    const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords }).replace(/</g, '\\u003c');
+    const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords, area: profileArea }).replace(/</g, '\\u003c');
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
   }, [posts, favorRequests, coords, radarZone]);
 
