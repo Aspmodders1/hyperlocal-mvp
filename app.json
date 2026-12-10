@@ -13,7 +13,11 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "assets/karmic-icon.png",
+        "backgroundColor": "#0B0E14"
+      }
     },
     "plugins": [
       [
@@ -29,7 +33,9 @@
           "cameraPermission": "Karmic uses the camera only when you choose to capture media.",
           "microphonePermission": "Karmic uses microphone access only for video recording you choose."
         }
-      ]
-    ]
+      ],
+      "expo-notifications"
+    ],
+    "icon": "assets/karmic-icon.png"
   }
 }
