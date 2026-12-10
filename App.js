@@ -125,6 +125,7 @@ export default function App() {
 // Guard selected task/chat state during the first render before any request is loaded. Cloud APK builds use GitHub Actions. without EAS quota. and preinstalled Android SDK.
 function AppContent() {
   const [session, setSession] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [startupError, setStartupError] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -227,17 +228,27 @@ function AppContent() {
       bootstrappedUserId = userId;
       setSession(activeSession);
       setScreen('home');
+      setAuthReady(true);
       await runStartupTasks(activeSession.user);
     };
     const runSessionBootstrap = async () => {
       try {
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
-        if (!mounted || !data?.session) return;
+        if (!mounted) return;
+        if (!data?.session) {
+          setSession(null);
+          setScreen('login');
+          setAuthReady(true);
+          return;
+        }
         await bootstrapSession(data.session);
       } catch (error) {
         console.warn('[Karmic startup/session]', error?.stack || error?.message || error);
-        if (mounted) setStartupError(error?.message || String(error));
+        if (mounted) {
+          setStartupError(error?.message || String(error));
+          setAuthReady(true);
+        }
       }
     };
     runSessionBootstrap();
@@ -249,10 +260,12 @@ function AppContent() {
           bootstrappedUserId = null;
           setSession(null);
           setScreen('login');
+          setAuthReady(true);
           return;
         }
         setSession(nextSession);
         setScreen('home');
+        setAuthReady(true);
         if (bootstrappedUserId === nextSession.user.id) return;
         setTimeout(() => {
           if (!mounted) return;
@@ -513,6 +526,13 @@ function AppContent() {
     return Object.fromEntries((data || []).map(profile => [profile.user_id, { ...profile, ...(details[profile.user_id] || {}) }]));
   }
 
+  function renderTaggedText(value) {
+    const parts = String(value || '').split(/([#@][A-Za-z0-9_]+)/g);
+    return parts.map((part, index) => /^([#@][A-Za-z0-9_]+)$/.test(part)
+      ? <Text key={index} style={{color:'#34D399',fontWeight:'800'}} onPress={() => { setViewMode('feed'); setFeedTab('posts'); setFeedCategory('all'); setSearchText(part); }}>{part}</Text>
+      : part);
+  }
+
   function reputationBadge(profile) {
     const score = Number(profile?.overall_reputation_score || 0);
     const count = Number(profile?.rating_count || 0);
@@ -561,21 +581,27 @@ function AppContent() {
       const postIds = (data || []).map(post => post.id).filter(Boolean);
       let likes = [];
       let shares = [];
+      let trustPoints = [];
       if (postIds.length) {
-        const [likesResult, sharesResult] = await Promise.all([
+        const [likesResult, sharesResult, trustResult] = await Promise.all([
           supabase.from('local_post_likes').select('post_id,user_id').in('post_id', postIds),
           supabase.from('local_post_shares').select('post_id').in('post_id', postIds),
+          supabase.from('user_trust_points').select('giver_id,receiver_id').in('receiver_id', [...new Set((data || []).map(post => post.user_id))]),
         ]);
         if (likesResult.error) throw likesResult.error;
         if (sharesResult.error) throw sharesResult.error;
+        if (trustResult.error) throw trustResult.error;
         likes = likesResult.data || [];
         shares = sharesResult.data || [];
+        trustPoints = trustResult.data || [];
       }
       const shareCounts = shares.reduce((counts, row) => {
         counts[row.post_id] = (counts[row.post_id] || 0) + 1;
         return counts;
       }, {});
       const likedPostIds = new Set(likes.filter(row => row.user_id === userId).map(row => row.post_id));
+      const trustedUserIds = new Set(trustPoints.filter(row => row.giver_id === userId).map(row => row.receiver_id));
+      const trustCounts = trustPoints.reduce((counts, row) => { counts[row.receiver_id] = (counts[row.receiver_id] || 0) + 1; return counts; }, {});
       const likeCounts = likes.reduce((counts, row) => {
         counts[row.post_id] = (counts[row.post_id] || 0) + 1;
         return counts;
@@ -590,6 +616,8 @@ function AppContent() {
         likesCount: likeCounts[post.id] || 0,
         likedByMe: likedPostIds.has(post.id),
         sharesCount: shareCounts[post.id] || 0,
+        trustCount: trustCounts[post.user_id] || 0,
+        trustedByMe: trustedUserIds.has(post.user_id),
         distance: location ? distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) : null,
       }));
       setPosts(visible);
@@ -750,11 +778,29 @@ function AppContent() {
     } : item));
   }
 
+  async function toggleTrustPoint(targetUserId) {
+    if (!session?.user?.id || !targetUserId || targetUserId === session.user.id) return;
+    const existing = posts.find(item => item.user_id === targetUserId)?.trustedByMe;
+    try {
+      const result = existing
+        ? await supabase.from('user_trust_points').delete().eq('giver_id', session.user.id).eq('receiver_id', targetUserId)
+        : await supabase.from('user_trust_points').insert({ giver_id: session.user.id, receiver_id: targetUserId });
+      if (result.error && result.error.code !== '23505') throw result.error;
+      setPosts(current => current.map(item => item.user_id === targetUserId ? {
+        ...item, trustedByMe: !existing, trustCount: Math.max(0, Number(item.trustCount || 0) + (existing ? -1 : 1)),
+      } : item));
+    } catch (error) {
+      Alert.alert('Trust Point update nahi hua', error?.message || 'Please try again.');
+    }
+  }
+
   async function sharePost(post) {
     if (!post?.id) return;
     try {
+      const shareUrl = 'https://aspmodders1.website';
       const result = await Share.share({
-        message: `${post.title || 'Karmic community post'}${post.description ? '\\n' + post.description : ''}\\nKarmic community`,
+        message: `${post.title || 'Karmic community post'}${post.description ? '\n' + post.description : ''}\nSee this nearby post on Karmic. Join the community: ${shareUrl}`,
+        url: shareUrl,
       });
       if (result.action !== Share.sharedAction) return;
       const { error } = await supabase.from('local_post_shares').insert({ post_id: post.id, user_id: session.user.id });
@@ -1253,7 +1299,14 @@ function AppContent() {
             </View>
           ) : null}
 
-          {screen !== 'home' ? (
+          {!authReady ? (
+            <View style={{flex:1,minHeight:320,alignItems:'center',justifyContent:'center',backgroundColor:'#0B0E14'}}>
+              <View style={{width:54,height:54,borderRadius:18,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)'}}><Text style={{color:'#34D399',fontSize:28,fontWeight:'900'}}>✦</Text></View>
+              <Text style={{color:'#F5F7FA',fontSize:22,fontWeight:'900',marginTop:14}}>Karmic</Text>
+              <ActivityIndicator color="#34D399" style={{marginTop:14}} />
+              <Text style={{color:'#91A0AE',fontSize:11,marginTop:8}}>Secure session check ho raha hai…</Text>
+            </View>
+          ) : screen !== 'home' ? (
             <View style={styles.panel}>
               
               <Text style={styles.heading}>{authMode === 'signup' ? 'Create account' : 'Welcome nearby'}</Text>
@@ -1304,7 +1357,7 @@ function AppContent() {
                   </View>
                   {feedTab === 'posts' ? (
                     <>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8, paddingVertical:10}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community'],['local-news','Local News']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>{setFeedCategory(key);if(key==='local-news')loadLocalNews();}} style={{paddingHorizontal:15,paddingVertical:9,borderRadius:18,backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
+                      <ScrollView horizontal style={{flexGrow:0,maxHeight:40}} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8,paddingVertical:3,alignItems:'center',flexGrow:0}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community'],['local-news','Local News']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>{setFeedCategory(key);if(key==='local-news')loadLocalNews();}} style={{alignSelf:'flex-start',height:32,paddingHorizontal:14,borderRadius:18,justifyContent:'center',backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
                       {(feedLoading || (feedCategory === 'local-news' && localNewsLoading)) ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
                       {!feedLoading && feedCategory !== 'local-news' && !posts.some(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
                       {feedCategory === 'local-news' && !localNewsLoading && !localNews.some(item => !searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching local news' : 'Local news abhi available nahi hai. Refresh karke dobara dekhein.'}</Text> : null}
@@ -1336,14 +1389,15 @@ function AppContent() {
                           <View style={styles.scorePill}>
                             <Text style={styles.scoreText}>Body {Number(post.profile?.body_language_score || 0).toFixed(1)} · Style {Number(post.profile?.style_score || 0).toFixed(1)} · Reputation {Number(post.profile?.reputation_score || 0).toFixed(1)}</Text>
                           </View>
-                          {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
-                          {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
+                          {post.title ? <Text style={styles.postTitle}>{renderTaggedText(post.title)}</Text> : null}
+                          {post.description ? <Text style={styles.infoText}>{renderTaggedText(post.description)}</Text> : null}
                           {post.media_type === 'image' && post.media_url ? <TouchableOpacity activeOpacity={0.92} onPress={() => setMediaViewerPost(post)}><Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /><Text style={{color:'#91A0AE',fontSize:9,textAlign:'right',marginTop:4}}>Tap to expand</Text></TouchableOpacity> : null}
                           {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => setMediaViewerPost(post)}><Text style={styles.videoText}>▶ Open full-screen video</Text></TouchableOpacity> : null}
                           <Text style={styles.postDate}>{new Date(post.created_at).toLocaleDateString()} · {new Date(post.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                           <View style={styles.postActionRow}>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostLike(post)}><Text style={[styles.postActionText, post.likedByMe && styles.postActionActive]}>{post.likedByMe ? '♥ Liked' : '♡ Like'} · {post.likesCount || 0}</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => sharePost(post)}><Text style={styles.postActionText}>↗ Share · {post.sharesCount || 0}</Text></TouchableOpacity>
+                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => toggleTrustPoint(post.user_id)}><Text style={[styles.postActionText,post.trustedByMe&&styles.postActionActive]}>{post.trustedByMe?'✓ Trusted':'✦ Give Trust'} · {post.trustCount||0}</Text></TouchableOpacity> : null}
                             {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◉ Tip • 50</Text></TouchableOpacity> : null}
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostBookmark(post)}><Text style={styles.postActionText}>{bookmarkedPostIds.includes(post.id) ? '▣ Saved' : '♧ Save'}</Text></TouchableOpacity>
                           </View>
@@ -1760,7 +1814,7 @@ function AppContent() {
 }
 
 const styles = StyleSheet.create({
-  safe:{flex:1,backgroundColor:'#0B0E14'},
+  safe:{flex:1,backgroundColor:'#0B0E14',paddingTop:Platform.OS==='android'?(StatusBar.currentHeight||0):0},
   flex:{flex:1},
   container:{flexGrow:1,paddingHorizontal:16,paddingTop:12,paddingBottom:120},
   panel:{backgroundColor:'rgba(255,255,255,0.05)',borderColor:'rgba(255,255,255,0.12)',borderWidth:1,borderRadius:18,padding:18},
@@ -1773,7 +1827,7 @@ const styles = StyleSheet.create({
   link:{color:'#34D399',textAlign:'center',padding:12,fontWeight:'700'},
   footnote:{color:'#8995A2',fontSize:11,lineHeight:16,marginTop:14,textAlign:'center'},
   homeShell:{flex:1},
-  karmicHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:16,gap:5,minHeight:48,paddingTop:Platform.OS==='android'?4:0},
+  karmicHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:16,gap:5,minHeight:52,paddingTop:8},
   headerBrand:{flexDirection:'row',alignItems:'center',gap:7,flexShrink:1,minWidth:0},
   logo:{width:32,height:32,borderRadius:11,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.35)',alignItems:'center',justifyContent:'center'},
   logoText:{color:'#34D399',fontSize:18,fontWeight:'900'},
