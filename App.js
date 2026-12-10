@@ -1044,19 +1044,21 @@ function AppContent() {
     await requestTrustConnection(targetUserId);
   }
 
-  const KARMIC_SHARE_URL = 'https://aspmodders1.website';
-
-  function buildKarmicShareMessage({ kind, title, description, author, area, distance }) {
+  function buildKarmicShareMessage({ kind, title, description, author, area, distance, category, createdAt }) {
+    const clean = value => String(value || '').replace(/\\s+/g, ' ').trim();
     const lines = [
-      kind === 'favour' ? 'Karmic · Nearby Favour' : 'Karmic · Community Post',
-      title || (kind === 'favour' ? 'Nearby favour request' : 'Community update'),
-      author ? 'By: ' + author : null,
-      area ? 'Area: ' + area : null,
+      kind === 'favour' ? 'KARMIC · FAVOUR REQUEST' : 'KARMIC · COMMUNITY POST',
+      clean(title) || (kind === 'favour' ? 'Nearby favour request' : 'Community update'),
+      clean(description) ? 'Details: ' + clean(description).slice(0, 900) : null,
+      clean(author) ? 'Posted by: ' + clean(author) : null,
+      clean(category) ? 'Category: ' + clean(category) : null,
+      clean(area) ? 'Area: ' + clean(area) : null,
       typeof distance === 'number' && Number.isFinite(distance) ? 'Distance: ' + distance.toFixed(1) + ' km' : null,
-      description ? String(description).trim().slice(0, 500) : null,
-      'Join Karmic: ' + KARMIC_SHARE_URL,
-    ].filter(Boolean);
-    return lines.join('\n');
+      createdAt ? 'Date: ' + new Date(createdAt).toLocaleString() : null,
+      '',
+      'Shared from Karmic app',
+    ].filter(value => value !== null && value !== undefined);
+    return lines.join('\\n');
   }
 
   async function shareFavourRequest(request) {
@@ -1073,6 +1075,8 @@ function AppContent() {
           author: request.requesterProfile?.display_name || 'Karmic member',
           area: request.requesterProfile?.location_label || request.requesterProfile?.area || null,
           distance,
+          category: request.category,
+          createdAt: request.created_at,
         }),
       });
     } catch (error) {
@@ -1091,6 +1095,8 @@ function AppContent() {
           author: post.profile?.display_name || post.profile?.handle || 'Karmic member',
           area: post.profile?.location_label || post.profile?.area || null,
           distance: typeof post.distance === 'number' ? post.distance : null,
+          category: post.category,
+          createdAt: post.created_at,
         }),
       });
       if (result.action !== Share.sharedAction) return;
