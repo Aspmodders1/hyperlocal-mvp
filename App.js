@@ -448,9 +448,14 @@ function AppContent() {
   async function loadPublicReputations(userIds) {
     const ids = [...new Set((userIds || []).filter(Boolean))];
     if (!ids.length) return {};
-    const { data, error } = await supabase.rpc('get_public_reputation', { target_user_ids: ids });
+    const [{ data, error }, { data: publicProfiles, error: profileError }] = await Promise.all([
+      supabase.rpc('get_public_reputation', { target_user_ids: ids }),
+      supabase.from('users').select('id,display_name,handle,avatar_url,cover_url,location_label').in('id', ids),
+    ]);
     if (error) throw error;
-    return Object.fromEntries((data || []).map(profile => [profile.user_id, profile]));
+    if (profileError) console.warn('Public profile details:', profileError.message);
+    const details = Object.fromEntries((publicProfiles || []).map(profile => [profile.id, profile]));
+    return Object.fromEntries((data || []).map(profile => [profile.user_id, { ...profile, ...(details[profile.user_id] || {}) }]));
   }
 
   function reputationBadge(profile) {
@@ -1223,10 +1228,12 @@ function AppContent() {
                             {post.profile?.avatar_url ? <Image source={{ uri: post.profile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(post.profile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
                             <View style={styles.authorDetails}>
                               <Text style={styles.postAuthor}>{post.profile?.display_name || 'Karmic member'}  ✦</Text>
-                              <Text style={styles.badgeText}>{reputationBadge(post.profile)} · {Number(post.profile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
+                              <Text style={styles.badgeText}>@{post.profile?.handle || 'karmic.member'} · {new Date(post.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text>
+                              <Text style={styles.badgeText}>⌖ {post.profile?.location_label || 'Nearby'}{typeof post.distance === 'number' ? ' · '+post.distance.toFixed(1)+' km' : ''} · {reputationBadge(post.profile)} {Number(post.profile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
                             </View>
                             <Text style={styles.postDistance}>{typeof post.distance === 'number' ? post.distance.toFixed(1) + ' km' : 'Community'}</Text>
                           </View>
+                          <View style={{alignSelf:'flex-start',paddingHorizontal:10,paddingVertical:5,borderRadius:12,backgroundColor:'#071426',borderWidth:1,borderColor:'#19365B',marginTop:8}}><Text style={{color:'#F4C95D',fontSize:10,fontWeight:'800'}}>{String(post.category || 'Community').toUpperCase()}</Text></View>
                           <View style={styles.scorePill}>
                             <Text style={styles.scoreText}>Body {Number(post.profile?.body_language_score || 0).toFixed(1)} · Style {Number(post.profile?.style_score || 0).toFixed(1)} · Reputation {Number(post.profile?.reputation_score || 0).toFixed(1)}</Text>
                           </View>
