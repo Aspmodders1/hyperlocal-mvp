@@ -188,7 +188,31 @@ Deno.serve(async (req: Request) => {
     const { data, error } = await admin.from("local_news").select("id,article_url,title,summary,content,image_url,source_name,published_at,region,provider,fetched_at")
       .order("published_at", { ascending: false, nullsFirst: false }).limit(60);
     if (error) throw error;
-    return data || [];
+    const grouped = new Map<string, typeof data>();
+    for (const item of data || []) {
+      const key = item.region || "Rohtas";
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key)!.push(item);
+    }
+    const regions = [...grouped.keys()].sort((a, b) => {
+      const aDate = Date.parse(grouped.get(a)?.[0]?.published_at || "") || 0;
+      const bDate = Date.parse(grouped.get(b)?.[0]?.published_at || "") || 0;
+      return bDate - aDate;
+    });
+    const balanced: NonNullable<typeof data> = [];
+    while (balanced.length < 20) {
+      let added = false;
+      for (const region of regions) {
+        const item = grouped.get(region)?.shift();
+        if (item) {
+          balanced.push(item);
+          added = true;
+          if (balanced.length >= 20) break;
+        }
+      }
+      if (!added) break;
+    }
+    return balanced;
   };
 
   try {
