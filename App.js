@@ -501,8 +501,9 @@ function AppContent() {
       const { error } = await supabase.from('user_trust_requests').update({
         status: accept ? 'accepted' : 'rejected',
         responded_at: new Date().toISOString(),
-      }).eq('id', trustRequestId).eq('recipient_id', session.user.id).eq('status','pending');
+      }).eq('id', trustRequestId).eq('recipient_id', session.user.id).eq('status','pending').select('id,status').maybeSingle();
       if (error) throw error;
+      if (!data) throw new Error('Trust request ab update ke liye available nahi hai. Refresh karke dobara try karein.');
       setTrustRequestStatus(accept ? 'received_accepted' : 'received_rejected');
       await loadPublicProfile(publicProfile.id);
       await loadNotifications();
@@ -1661,7 +1662,7 @@ function AppContent() {
                 </TouchableOpacity>
               </View>
               {viewMode === 'feed' ? <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginBottom:12, paddingHorizontal:3 }}><View style={{flexDirection:'row',alignItems:'center',gap:9}}>{profileAvatarUrl?<Image source={{uri:profileAvatarUrl}} style={{width:36,height:36,borderRadius:18}}/>:<View style={{width:36,height:36,borderRadius:18,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.3)'}}><Text style={{color:'#34D399',fontSize:16}}>✦</Text></View>}<View><Text style={{color:'#F5F7FA',fontSize:12,fontWeight:'800'}}>{profileName || 'Community member'}</Text><Text style={{color:'#91A0AE',fontSize:10}}>@{profileHandle || session?.user?.email?.split('@')[0] || 'karmic.member'}</Text></View></View><Text style={{color:'#F4C95D',fontSize:11,fontWeight:'800'}}>★ {Number(profileReputation?.overall_reputation_score || 0).toFixed(1)} Reputation</Text></View> : null}
-              {searchOpen ? <><TextInput value={searchText} onChangeText={setSearchText} placeholder="Search posts or ASP ID (e.g. ASP000123)" placeholderTextColor="#858A95" style={[styles.searchInput, feedTab === "requests" && styles.requestSearchInput]} autoFocus returnKeyType="search" onSubmitEditing={searchPublicMember} /><TouchableOpacity onPress={searchPublicMember} style={{alignSelf:'flex-end',paddingHorizontal:15,paddingVertical:8,marginTop:6,marginBottom:8,borderRadius:12,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.3)'}}><Text style={{color:'#34D399',fontWeight:'800',fontSize:12}}>Find member by ASP ID</Text></TouchableOpacity></> : null}
+              {searchOpen ? <><TextInput value={searchText} onChangeText={setSearchText} placeholder="Search posts or ASP ID (e.g. ASP000123)" placeholderTextColor="#858A95" style={[styles.searchInput, feedTab === "requests" && styles.requestSearchInput]} autoFocus returnKeyType="search" onSubmitEditing={() => /^ASP/i.test(searchText.trim()) ? searchPublicMember() : Keyboard.dismiss()} /><TouchableOpacity onPress={searchPublicMember} style={{alignSelf:'flex-end',paddingHorizontal:15,paddingVertical:8,marginTop:6,marginBottom:8,borderRadius:12,backgroundColor:'rgba(52,211,153,0.12)',borderWidth:1,borderColor:'rgba(52,211,153,0.3)'}}><Text style={{color:'#34D399',fontWeight:'800',fontSize:12}}>Find member by ASP ID</Text></TouchableOpacity></> : null}
               {viewMode === 'feed' ? (
                 <>
                   <View style={styles.feedTabs}>
