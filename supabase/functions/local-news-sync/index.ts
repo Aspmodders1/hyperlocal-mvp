@@ -19,7 +19,7 @@ type NewsItem = {
 };
 
 function decodeEntities(value: string): string {
-  return value.replace(/&(#x[0-9a-f]+|#\\d+|amp|quot|apos|#39|lt|gt|nbsp);/gi, (match, entity) => {
+  return value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|#39|lt|gt|nbsp);/gi, (match, entity) => {
     const key = String(entity).toLowerCase();
     if (key === "amp") return "&"; if (key === "quot") return '"';
     if (key === "apos" || key === "#39") return "'"; if (key === "lt") return "<";
@@ -31,18 +31,18 @@ function decodeEntities(value: string): string {
 }
 function cleanText(value: string) {
   let text = decodeEntities(value);
-  text = text.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/gi, "$1");
-  text = text.replace(/<(script|style)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ");
-  text = text.replace(/<a\\b[^>]*>([\\s\\S]*?)<\\/a>/gi, "$1");
+  text = text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1");
+  text = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  text = text.replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, "$1");
   text = text.replace(/<[^>]*>/g, " ");
-  return decodeEntities(text).replace(/\\s+/g, " ").trim();
+  return decodeEntities(text).replace(/\s+/g, " ").trim();
 }
 function xmlTagText(parent: string, tag: string): string {
   const match = parent.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
   return match?.[1] || "";
 }
 function parseGoogleRss(xml: string, fetchedAt: string): NewsItem[] {
-  const blocks = xml.match(/<item(?:\\s[^>]*)?>[\\s\\S]*?<\\/item>/gi) || [];
+  const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
   return blocks.map((block) => {
     const title = cleanText(xmlTagText(block, "title"));
     const articleUrl = cleanText(xmlTagText(block, "link"));
@@ -51,7 +51,7 @@ function parseGoogleRss(xml: string, fetchedAt: string): NewsItem[] {
     const description = cleanText(xmlTagText(block, "description")).slice(0, 420);
     const pubDate = cleanText(xmlTagText(block, "pubDate"));
     const parsedDate = pubDate ? new Date(pubDate) : null;
-    if (!title || !articleUrl || !/^https?:\\/\\//i.test(articleUrl)) return null;
+    if (!title || !articleUrl || !/^https?:\/\//i.test(articleUrl)) return null;
     return { article_url: articleUrl, title: title.slice(0, 300), summary: description || null,
       source_name: sourceName.slice(0, 120),
       published_at: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null,
