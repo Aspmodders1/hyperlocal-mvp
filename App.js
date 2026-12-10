@@ -1134,6 +1134,9 @@ function AppContent() {
   const nearbyMapItemCount = coords ? [...posts, ...favorRequests].filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= radarZone).length : 0;
   const selectedMapProfile = selectedMapPin?.type === 'request'
     ? selectedMapItem?.requesterProfile : selectedMapItem?.profile;
+  const unreadChatCount = Object.values(chatPreviews).reduce((sum, item) => sum + Number(item?.unread || 0), 0);
+  const unreadAlertCount = notifications.filter(item => !item.read_at).length;
+
   const selectedMapDistance = selectedMapItem && coords
     ? distanceKm(coords, { latitude: Number(selectedMapItem.latitude), longitude: Number(selectedMapItem.longitude) })
     : null;
@@ -1241,14 +1244,14 @@ function AppContent() {
                           </View>
                           {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
                           {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
-                          {post.media_type === 'image' && post.media_url ? <TouchableOpacity activeOpacity={0.92} onPress={() => setMediaViewerPost(post)}><Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /></TouchableOpacity> : null}
+                          {post.media_type === 'image' && post.media_url ? <TouchableOpacity activeOpacity={0.92} onPress={() => setMediaViewerPost(post)}><Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /><Text style={{color:'#91A0AE',fontSize:9,textAlign:'right',marginTop:4}}>Tap to expand</Text></TouchableOpacity> : null}
                           {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => setMediaViewerPost(post)}><Text style={styles.videoText}>▶ Open full-screen video</Text></TouchableOpacity> : null}
                           <Text style={styles.postDate}>{new Date(post.created_at).toLocaleDateString()} · {new Date(post.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                           <View style={styles.postActionRow}>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostLike(post)}><Text style={[styles.postActionText, post.likedByMe && styles.postActionActive]}>{post.likedByMe ? '♥ Liked' : '♡ Like'} · {post.likesCount || 0}</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => sharePost(post)}><Text style={styles.postActionText}>↗ Share · {post.sharesCount || 0}</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostBookmark(post)}><Text style={styles.postActionText}>{bookmarkedPostIds.includes(post.id) ? '▣ Saved' : '♧ Save'}</Text></TouchableOpacity>
-                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◈ Send Coin</Text></TouchableOpacity> : null}
+                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◉ Tip • 50</Text></TouchableOpacity> : null}
                           </View>
                           {post.user_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(post.user_id, { postId: post.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(post.user_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
                         </View>
@@ -1382,8 +1385,8 @@ function AppContent() {
           <View style={styles.bottomNav}>
             <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}><Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text><Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Feed</Text></TouchableOpacity>
             <TouchableOpacity style={styles.navButton} onPress={() => { setSelectedMapPin(null); setViewMode('map'); loadFeed(); loadMilestone4(); }}><Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text><Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Radar</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('chat');loadMilestone4();}}><Text style={[styles.navIcon, viewMode === 'chat' && styles.navSelected]}>▢</Text><Text style={[styles.navLabel, viewMode === 'chat' && styles.navSelected]}>Chat</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('alerts');loadNotifications();}}><Text style={[styles.navIcon, viewMode === 'alerts' && styles.navSelected]}>♧</Text><Text style={[styles.navLabel, viewMode === 'alerts' && styles.navSelected]}>Alerts</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('chat');loadMilestone4();}}><View><Text style={[styles.navIcon, viewMode === 'chat' && styles.navSelected]}>▢</Text>{unreadChatCount>0?<View style={{position:'absolute',right:-9,top:-5,minWidth:16,height:16,borderRadius:9,backgroundColor:'#F4C95D',alignItems:'center',justifyContent:'center',paddingHorizontal:3}}><Text style={{fontSize:9,color:'#17130A',fontWeight:'900'}}>{unreadChatCount}</Text></View>:null}</View><Text style={[styles.navLabel, viewMode === 'chat' && styles.navSelected]}>Chat</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('alerts');loadNotifications();}}><View><Text style={[styles.navIcon, viewMode === 'alerts' && styles.navSelected]}>♧</Text>{unreadAlertCount>0?<View style={{position:'absolute',right:-9,top:-5,minWidth:16,height:16,borderRadius:9,backgroundColor:'#F4C95D',alignItems:'center',justifyContent:'center',paddingHorizontal:3}}><Text style={{fontSize:9,color:'#17130A',fontWeight:'900'}}>{unreadAlertCount}</Text></View>:null}</View><Text style={[styles.navLabel, viewMode === 'alerts' && styles.navSelected]}>Alerts</Text></TouchableOpacity>
             <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('profile');loadProfileSummary();}}><Text style={[styles.navIcon, viewMode === 'profile' && styles.navSelected]}>◉</Text><Text style={[styles.navLabel, viewMode === 'profile' && styles.navSelected]}>Profile</Text></TouchableOpacity>
           </View>
         ) : null}
