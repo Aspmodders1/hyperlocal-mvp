@@ -301,6 +301,7 @@ function AppContent() {
   function beginProfileEdit() {
     setProfileDraft({
       displayName: profileName || '',
+      handle: profileHandle || '',
       bio: profileBio || '',
       area: profileArea || '',
       skills: profileSkills.join(', '),
