@@ -146,6 +146,7 @@ function AppContent() {
   const [viewMode, setViewMode] = useState('feed');
   const [profileTab, setProfileTab] = useState('posts');
   const [feedCategory, setFeedCategory] = useState('all');
+  const [radarZone, setRadarZone] = useState(10);
   const [selectedMapPin, setSelectedMapPin] = useState(null);
   const [feedTab, setFeedTab] = useState('posts');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1071,14 +1072,14 @@ function AppContent() {
   }
 
   const mapHtml = useMemo(() => {
-    const isNearby = item => !!coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25;
+    const isNearby = item => !!coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= radarZone;
     const postPins = posts.filter(post => post.latitude != null && post.longitude != null && Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)) && isNearby(post))
       .map(post => ({ type: 'post', id: post.id, lat: Number(post.latitude), lng: Number(post.longitude) }));
     const requestPins = favorRequests.filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && isNearby(item))
       .map(item => ({ type: 'request', id: item.id, lat: Number(item.latitude), lng: Number(item.longitude) }));
     const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords }).replace(/</g, '\\u003c');
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
-  }, [posts, favorRequests, coords]);
+  }, [posts, favorRequests, coords, radarZone]);
 
   const requestCategoryOptions = useMemo(() => {
     const categories = [...new Set(favorRequests.map(item => String(item.category || 'general').trim()).filter(Boolean))];
@@ -1099,7 +1100,7 @@ function AppContent() {
     const source = selectedMapPin.type === 'post' ? posts : favorRequests;
     return source.find(item => String(item.id) === String(selectedMapPin.id)) || null;
   }, [selectedMapPin, posts, favorRequests]);
-  const nearbyMapItemCount = coords ? [...posts, ...favorRequests].filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25).length : 0;
+  const nearbyMapItemCount = coords ? [...posts, ...favorRequests].filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= radarZone).length : 0;
   const selectedMapProfile = selectedMapPin?.type === 'request'
     ? selectedMapItem?.requesterProfile : selectedMapItem?.profile;
   const selectedMapDistance = selectedMapItem && coords
@@ -1284,6 +1285,8 @@ function AppContent() {
                 </>
               ) : viewMode === 'map' ? (
                 <View style={styles.mapCard}>
+                  <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><View><Text style={{color:'#F5F7FA',fontSize:21,fontWeight:'900'}}>Hyperlocal Radar</Text><Text style={{color:'#91A0AE',fontSize:11,marginTop:3}}>{favorRequests.filter(item=>item.status==='open' && coords && distanceKm(coords,{latitude:Number(item.latitude),longitude:Number(item.longitude)})<=radarZone).length} open favours • {nearbyMapItemCount} active pins within {radarZone} km</Text></View><TouchableOpacity onPress={enableLocation} style={{padding:10,borderRadius:16,borderWidth:1,borderColor:'#19365B'}}><Text style={{color:'#D6E4F2',fontSize:11,fontWeight:'800'}}>◎ Sync GPS</Text></TouchableOpacity></View>
+                  <View style={{flexDirection:'row',gap:8,marginBottom:12}}>{[2,5,10].map(km=><TouchableOpacity key={km} onPress={()=>setRadarZone(km)} style={{flex:1,paddingVertical:10,borderRadius:18,alignItems:'center',backgroundColor:radarZone===km?'rgba(244,201,93,0.12)':'#0B1424',borderWidth:1,borderColor:radarZone===km?'#806A31':'#19365B'}}><Text style={{color:radarZone===km?'#F4C95D':'#91A0AE',fontWeight:'800',fontSize:11}}>{km} km zone</Text></TouchableOpacity>)}</View>
                   <View style={styles.mapFrame}>
                     <WebView originWhitelist={['*']} source={{ html: mapHtml }} javaScriptEnabled domStorageEnabled onMessage={handleMapMessage} style={styles.map} />
                   </View>
