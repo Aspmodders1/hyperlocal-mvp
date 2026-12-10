@@ -109,6 +109,27 @@ class KarmicErrorBoundary extends React.Component {
   }
 }
 
+
+function decodeNewsEntities(value) {
+  return String(value || '').replace(/&(#x[0-9a-f]+|#\\d+|amp|quot|apos|#39|lt|gt|nbsp);/gi, (match, entity) => {
+    const key = entity.toLowerCase();
+    if (key === 'amp') return '&'; if (key === 'quot') return '"';
+    if (key === 'apos' || key === '#39') return "'"; if (key === 'lt') return '<';
+    if (key === 'gt') return '>'; if (key === 'nbsp') return ' ';
+    if (key.startsWith('#x')) return String.fromCodePoint(parseInt(key.slice(2), 16));
+    if (key.startsWith('#')) return String.fromCodePoint(parseInt(key.slice(1), 10));
+    return match;
+  });
+}
+function cleanNewsText(value) {
+  let text = decodeNewsEntities(value);
+  text = text.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/gi, '$1');
+  text = text.replace(/<(script|style)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, ' ');
+  text = text.replace(/<a\\b[^>]*>([\\s\\S]*?)<\\/a>/gi, '$1');
+  text = text.replace(/<[^>]*>/g, ' ');
+  return decodeNewsEntities(text).replace(/\\s+/g, ' ').trim();
+}
+
 export default function App() {
   if (supabaseInitError) {
     return (
@@ -137,6 +158,7 @@ function AppContent() {
   const [posts, setPosts] = useState([]);
   const [localNews, setLocalNews] = useState([]);
   const [localNewsLoading, setLocalNewsLoading] = useState(false);
+  const [selectedNewsArticle, setSelectedNewsArticle] = useState(null);
   const [postTitle, setPostTitle] = useState('');
   const [postDescription, setPostDescription] = useState('');
   const [postCategory, setPostCategory] = useState('general');
@@ -1394,11 +1416,11 @@ function AppContent() {
                             <Text style={{color:'#34D399',fontSize:10,fontWeight:'900',letterSpacing:0.8}}>LOCAL NEWS · {String(item.region || 'BIHAR').toUpperCase()}</Text>
                             <Text style={styles.badgeText}>{item.published_at ? new Date(item.published_at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}) : 'Latest'}</Text>
                           </View>
-                          <Text style={[styles.postTitle,{marginTop:10}]}>{item.title}</Text>
-                          {item.summary ? <Text style={[styles.infoText,{marginTop:7}]}>{item.summary}</Text> : null}
-                          <Text style={[styles.badgeText,{marginTop:10}]}>{item.source_name || 'News source'} · {item.published_at ? new Date(item.published_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}) : 'Recent'}</Text>
-                          <TouchableOpacity style={[styles.acceptGlass,{marginTop:12,alignSelf:'flex-start'}]} onPress={() => Linking.openURL(item.article_url).catch(() => Alert.alert('Link open nahi hua','Article link dobara try karein.'))}>
-                            <Text style={styles.acceptText}>Read original article ↗</Text>
+                          <Text style={[styles.postTitle,{marginTop:10}]}>{cleanNewsText(item.title) || 'Local news update'}</Text>
+                          {cleanNewsText(item.summary) ? <Text style={[styles.infoText,{marginTop:7}]}>{cleanNewsText(item.summary).slice(0,260)}{cleanNewsText(item.summary).length > 260 ? '…' : ''}</Text> : <Text style={[styles.infoText,{marginTop:7}]}>Is khabar ki short detail abhi available nahi hai. Read more par available information dekhein.</Text>}
+                          <Text style={[styles.badgeText,{marginTop:10}]}>{cleanNewsText(item.source_name) || 'News source'} · {item.published_at ? new Date(item.published_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}) : 'Recent'}</Text>
+                          <TouchableOpacity style={[styles.acceptGlass,{marginTop:12,alignSelf:'flex-start'}]} onPress={() => setSelectedNewsArticle({...item,title:cleanNewsText(item.title),summary:cleanNewsText(item.summary),source_name:cleanNewsText(item.source_name)})}>
+                            <Text style={styles.acceptText}>Read more ↓</Text>
                           </TouchableOpacity>
                         </View>
                       )) : posts.filter(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(post => (
@@ -1838,6 +1860,22 @@ function AppContent() {
               </View>
             </View>
           </KeyboardAvoidingView>
+        </Modal>
+        <Modal visible={!!selectedNewsArticle} transparent animationType="slide" onRequestClose={() => setSelectedNewsArticle(null)}>
+          <View style={styles.modalBackdrop}><View style={[styles.modalSheet,{maxHeight:'88%'}]}>
+            <View style={styles.modalHeadingRow}><View style={{flex:1,paddingRight:10}}><Text style={styles.modalEyebrow}>KARMIC · LOCAL NEWS</Text><Text style={styles.modalTitle}>Article Reader</Text></View>
+              <TouchableOpacity onPress={() => setSelectedNewsArticle(null)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity></View>
+            <ScrollView showsVerticalScrollIndicator>
+              <Text style={{color:'#34D399',fontSize:11,fontWeight:'800',marginBottom:8}}>{selectedNewsArticle?.source_name || 'News source'} · {selectedNewsArticle?.published_at ? new Date(selectedNewsArticle.published_at).toLocaleString('en-IN') : 'Latest'}</Text>
+              <Text style={{color:'#F5F7FA',fontSize:21,fontWeight:'900',lineHeight:29,marginBottom:14}}>{selectedNewsArticle?.title || 'Local news'}</Text>
+              <Text style={{color:'#D8E2E8',fontSize:15,lineHeight:24}}>{selectedNewsArticle?.summary || 'Is khabar ka poora article text RSS/API se available nahi hai. Original publisher ke page par poori report padh sakte hain.'}</Text>
+              <TouchableOpacity style={[styles.primaryButton,{marginTop:22,marginBottom:12}]} onPress={() => {
+                const url=selectedNewsArticle?.article_url;
+                if(url && /^https?:\\/\\//i.test(url)) Linking.openURL(url).catch(() => Alert.alert('Link open nahi hua','Original article dobara try karein.'));
+                else Alert.alert('Link available nahi','Is news ka original link abhi available nahi hai.');
+              }}><Text style={styles.primaryText}>Open original article ↗</Text></TouchableOpacity>
+            </ScrollView>
+          </View></View>
         </Modal>
     </SafeAreaView>
   );
