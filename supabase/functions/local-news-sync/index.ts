@@ -262,7 +262,7 @@ Deno.serve(async (req: Request) => {
           if (!items.length) throw new Error("News provider returned no usable articles; retry will remain available.");
           const { error: upsertError } = await admin.from("local_news").upsert(items, { onConflict: "article_url", ignoreDuplicates: false });
           if (upsertError) throw upsertError;
-          await admin.from("local_news").delete().lt("fetched_at", new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString());
+          await admin.from("local_news").delete().lt("fetched_at", nowIso);
           await admin.from("local_news_sync_state").update({ last_synced_at: nowIso, refresh_started_at: null }).eq("id", "global");
           refreshed = true;
         } catch (syncError) {
