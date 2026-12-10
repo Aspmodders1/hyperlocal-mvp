@@ -1,11 +1,15 @@
-name: Karmic DEBUG PREVIEW APK — NOT FOR UPDATES
+name: Karmic APK Build and Release — DEBUG signing
 
 # Build only after the main-branch source validation workflow has succeeded.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-preview-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -73,10 +77,24 @@ jobs:
             exit 1
           fi
           echo "Verified standalone APK with embedded JavaScript bundle"
-      - name: Upload clearly labeled debug preview artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Karmic-Debug-Preview-NOT-For-Updates
+          name: Karmic-1.0.2-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.2
+          name: Karmic 1.0.2
+          body: |
+            Karmic 1.0.2 (debug-signed APK).
+            - Area-wise Rohtas news feeds and cache refresh improvements.
+            - Existing community, favours, trust, chat, wallet and safety features retained.
+            - Update popup points to this release.
+            Note: This APK uses Android debug signing because a persistent release keystore is not configured.
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          make_latest: true
+          fail_on_unmatched_files: true
