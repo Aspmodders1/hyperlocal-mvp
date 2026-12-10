@@ -1,7 +1,7 @@
 import 'react-native-url-polyfill/auto';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView,
+  ActivityIndicator, Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView,
   ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
 import WebView from 'react-native-webview';
@@ -179,6 +179,7 @@ function AppContent() {
   const [radarZone, setRadarZone] = useState(10);
   const [selectedMapPin, setSelectedMapPin] = useState(null);
   const [feedTab, setFeedTab] = useState('posts');
+  const feedScrollRef = useRef(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [requestCategoryFilter, setRequestCategoryFilter] = useState('all');
@@ -1365,7 +1366,7 @@ function AppContent() {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" backgroundColor="#0B0E14" translucent={false} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={feedScrollRef} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           {startupError ? (
             <View style={{ marginBottom: 12, padding: 13, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(52,211,153,0.35)' }}>
               <Text style={{ color: '#34D399', fontSize: 11, fontWeight: '900' }}>STARTUP WARNING • SAFE MODE</Text>
@@ -1416,7 +1417,16 @@ function AppContent() {
                 <TouchableOpacity style={styles.walletPill} onPress={() => { setWalletVisible(true); loadWallet().catch(error => Alert.alert('Wallet load nahi hua', error.message)); }}>
                   <Text style={styles.walletPillText}>◉ {walletBalance.toLocaleString('en-IN')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
+                <TouchableOpacity style={styles.headerIcon} onPress={() => {
+                    if (searchOpen) {
+                      Keyboard.dismiss();
+                      setSearchText('');
+                      setSearchOpen(false);
+                      requestAnimationFrame(() => feedScrollRef.current?.scrollTo({ y: 0, animated: false }));
+                    } else {
+                      setSearchOpen(true);
+                    }
+                  }}>
                   <Text style={styles.headerIconText}>⌕</Text>
                 </TouchableOpacity>
               </View>
