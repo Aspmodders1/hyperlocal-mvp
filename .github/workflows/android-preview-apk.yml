@@ -1,19 +1,25 @@
-name: Karmic Standalone Android APK
+name: Karmic Android APK After Validation
 
-# Strict no-APK mode: builds can only be started manually after an explicit request.
+# Build only after the main-branch source validation workflow has succeeded.
 on:
-  workflow_dispatch:
+  workflow_run:
+    workflows: ["Karmic Integration Validation"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   build-apk:
-    name: Build Karmic Standalone Release APK (GitHub cloud)
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    name: Build standalone Android debug APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout the exact validated source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -40,16 +46,15 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('/tmp/expo-config.json', 'utf8')); console.log('Expo config JSON is valid')"
       - name: Generate native Android project
         run: npx expo prebuild --platform android --non-interactive
-      - name: Build standalone release APK with embedded JavaScript
+      - name: Build standalone debug APK with embedded JavaScript
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleDebug --no-daemon
       - name: Verify standalone APK
         run: |
-          APK="android/app/build/outputs/apk/release/app-release.apk"
-          if [ ! -s "$APK" ]; then echo "::error::Release APK was not generated"; exit 1; fi
-          echo "APK generated:"
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK" ]; then echo "::error::Debug APK was not generated"; exit 1; fi
           ls -lh "$APK"
           unzip -l "$APK" > /tmp/apk-contents.txt
           if ! grep -Fq "index.android.bundle" /tmp/apk-contents.txt; then
@@ -57,11 +62,11 @@ jobs:
             cat /tmp/apk-contents.txt | grep -E 'assets/|bundle' | head -80
             exit 1
           fi
-          echo "Verified: JavaScript bundle is embedded in the standalone APK"
-      - name: Upload standalone APK artifact
+          echo "Verified standalone APK with embedded JavaScript bundle"
+      - name: Upload installable APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Karmic-Standalone-Release-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: Karmic-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

@@ -2,7 +2,7 @@ name: Karmic Integration Validation
 
 on:
   push:
-    branches: [main, feat/karmic-social-coins, feat/karmic-ai-studio-screen-parity, feat/karmic-final-screen-parity]
+    branches: [main, feat/karmic-social-coins, feat/karmic-ai-studio-screen-parity, feat/karmic-final-screen-parity, feat/karmic-final-completion]
   workflow_dispatch:
 
 permissions:

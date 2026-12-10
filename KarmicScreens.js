@@ -39,7 +39,7 @@ export function ProfileScreen({profileName,handle,avatarUrl,coverUrl,bio,area,re
       </View>
     </TouchableOpacity>
     <View style={card}>
-      <Heading right={<Tag gold>{score(reputation?.overall_reputation_score)} ★ · {reputation?.rating_count||0} tasks</Tag>}>✦  3-Category Reputation</Heading>
+      <Heading right={<Tag gold>{score(reputation?.overall_reputation_score)} ★ · {completedCount} tasks</Tag>}>✦  3-Category Reputation</Heading>
       <View style={{flexDirection:'row',gap:8}}>
         {[['Body Language',reputation?.body_language_score,C.gold],['Style',reputation?.style_score,C.blue],['Reputation',reputation?.reputation_score,C.purple]].map(([label,value,color])=><View key={label} style={{flex:1,backgroundColor:'#030A16',borderRadius:13,padding:10}}><Text style={{color,fontSize:20,fontWeight:'900'}}>{score(value)}</Text><Text style={{color:C.muted,fontSize:9,marginTop:4}}>{label}</Text><View style={{height:4,backgroundColor:'#1C2C40',borderRadius:4,marginTop:9}}><View style={{height:4,width:Math.max(0,Math.min(100,Number(value||0)*20))+'%',backgroundColor:color,borderRadius:4}}/></View></View>)}
       </View>
