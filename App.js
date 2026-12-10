@@ -9,6 +9,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { createClient, processLock } from '@supabase/supabase-js';
+import { ProfileScreen, ChatScreen, AlertsScreen } from './KarmicScreens';
 
 const SUPABASE_URL = 'https://lcaeyihygysnmepghdud.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_o6wDyZ1dCloX6G3VLBULLw_PT5_1iWd';
@@ -143,6 +144,9 @@ function AppContent() {
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
   const [viewMode, setViewMode] = useState('feed');
+  const [profileTab, setProfileTab] = useState('posts');
+  const [feedCategory, setFeedCategory] = useState('all');
+  const [radarZone, setRadarZone] = useState(10);
   const [selectedMapPin, setSelectedMapPin] = useState(null);
   const [feedTab, setFeedTab] = useState('posts');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -158,17 +162,22 @@ function AppContent() {
   const [milestone4Loading, setMilestone4Loading] = useState(false);
   const [chatRequest, setChatRequest] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
+  const [chatPreviews, setChatPreviews] = useState({});
   const [chatDraft, setChatDraft] = useState('');
   const [chatPartnerRating, setChatPartnerRating] = useState(null);
   const [profileReputation, setProfileReputation] = useState(null);
   const [profileName, setProfileName] = useState('');
+  const [profileHandle, setProfileHandle] = useState('');
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState(null);
+  const [profileCoverUrl, setProfileCoverUrl] = useState(null);
+  const [bookmarkedPostIds, setBookmarkedPostIds] = useState([]);
   const [profileBio, setProfileBio] = useState('');
   const [profileArea, setProfileArea] = useState('');
   const [profileSkills, setProfileSkills] = useState([]);
   const [profileInterests, setProfileInterests] = useState([]);
   const [profileBadges, setProfileBadges] = useState([]);
   const [profileEditing, setProfileEditing] = useState(false);
-  const [profileDraft, setProfileDraft] = useState({ displayName: '', bio: '', area: '', skills: '', interests: '', badges: '' });
+  const [profileDraft, setProfileDraft] = useState({ displayName: '', handle: '', avatarUrl: '', coverUrl: '', bio: '', area: '', skills: '', interests: '', badges: '' });
   const [profileActivity, setProfileActivity] = useState({ completedCount: 0, recent: [] });
   const [ratingDraft, setRatingDraft] = useState({ bodyLanguage: 5, style: 5, reputation: 5 });
   const [ratedRequestIds, setRatedRequestIds] = useState([]);
@@ -185,6 +194,7 @@ function AppContent() {
       loadNotifications(user.id),
       loadBlockedUsers(user.id),
       loadWallet(user.id),
+      loadBookmarks(user.id),
     ]);
     const failures = results.filter(result => result.status === 'rejected')
       .map(result => result.reason?.message || String(result.reason));
@@ -264,9 +274,12 @@ function AppContent() {
       }, { onConflict: 'id' });
       if (error) console.warn('Profile setup:', error.message);
       const { data: userProfile, error: profileError } = await supabase.from('users')
-        .select('display_name,bio,location_label,skills,interests,badges').eq('id', user.id).maybeSingle();
+        .select('display_name,handle,avatar_url,cover_url,bio,location_label,skills,interests,badges').eq('id', user.id).maybeSingle();
       if (profileError) console.warn('Profile read:', profileError.message);
       setProfileName(userProfile?.display_name || user.email?.split('@')[0] || 'Community member');
+      setProfileHandle(userProfile?.handle || user.email?.split('@')[0] || 'karmic.member');
+      setProfileAvatarUrl(userProfile?.avatar_url || null);
+      setProfileCoverUrl(userProfile?.cover_url || null);
       setProfileBio(userProfile?.bio || '');
       setProfileArea(userProfile?.location_label || '');
       setProfileSkills(Array.isArray(userProfile?.skills) ? userProfile.skills : []);
@@ -289,6 +302,9 @@ function AppContent() {
   function beginProfileEdit() {
     setProfileDraft({
       displayName: profileName || '',
+      handle: profileHandle || '',
+      avatarUrl: profileAvatarUrl || '',
+      coverUrl: profileCoverUrl || '',
       bio: profileBio || '',
       area: profileArea || '',
       skills: profileSkills.join(', '),
@@ -304,6 +320,8 @@ function AppContent() {
       Alert.alert('Display name check karein', 'Naam 2 se 40 characters ke beech hona chahiye.');
       return;
     }
+    const handle = String(profileDraft.handle || '').trim().replace(/^@/, '').toLowerCase();
+    if (handle && !/^[a-z0-9._]{3,24}$/.test(handle)) { Alert.alert('Handle check karein', 'Handle 3-24 characters ka ho aur letters, numbers, dot ya underscore use kare.'); return; }
     const bio = String(profileDraft.bio || '').trim().slice(0, 160);
     const area = String(profileDraft.area || '').trim().slice(0, 60);
     const skills = parseProfileTags(profileDraft.skills);
@@ -348,6 +366,28 @@ function AppContent() {
       .order('created_at', { ascending: false }).limit(8);
     if (ledgerError) throw ledgerError;
     setWalletTransactions(ledger || []);
+  }
+
+  async function loadBookmarks(userId = session?.user?.id) {
+    if (!userId) return;
+    const { data, error } = await supabase.from('local_post_bookmarks')
+      .select('post_id').eq('user_id', userId);
+    if (error) throw error;
+    setBookmarkedPostIds((data || []).map(row => row.post_id));
+  }
+
+  async function togglePostBookmark(post) {
+    if (!session?.user?.id || !post?.id) return;
+    const exists = bookmarkedPostIds.includes(post.id);
+    try {
+      const result = exists
+        ? await supabase.from('local_post_bookmarks').delete().eq('post_id', post.id).eq('user_id', session.user.id)
+        : await supabase.from('local_post_bookmarks').insert({ post_id: post.id, user_id: session.user.id });
+      if (result.error) throw result.error;
+      setBookmarkedPostIds(current => exists ? current.filter(id => id !== post.id) : [...current, post.id]);
+    } catch (error) {
+      Alert.alert('Save nahi hua', error?.message || 'Please try again.');
+    }
   }
 
   async function loadProfileSummary(userId = session?.user?.id) {
@@ -410,9 +450,14 @@ function AppContent() {
   async function loadPublicReputations(userIds) {
     const ids = [...new Set((userIds || []).filter(Boolean))];
     if (!ids.length) return {};
-    const { data, error } = await supabase.rpc('get_public_reputation', { target_user_ids: ids });
+    const [{ data, error }, { data: publicProfiles, error: profileError }] = await Promise.all([
+      supabase.rpc('get_public_reputation', { target_user_ids: ids }),
+      supabase.from('users').select('id,display_name,handle,avatar_url,cover_url,location_label').in('id', ids),
+    ]);
     if (error) throw error;
-    return Object.fromEntries((data || []).map(profile => [profile.user_id, profile]));
+    if (profileError) console.warn('Public profile details:', profileError.message);
+    const details = Object.fromEntries((publicProfiles || []).map(profile => [profile.id, profile]));
+    return Object.fromEntries((data || []).map(profile => [profile.user_id, { ...profile, ...(details[profile.user_id] || {}) }]));
   }
 
   function reputationBadge(profile) {
@@ -738,6 +783,21 @@ function AppContent() {
         .order('created_at', { ascending: false }).limit(100);
       if (requestResult.error) throw requestResult.error;
       const validRequests = (requestResult.data || []).filter(item => item && item.id);
+      const conversationIds = validRequests.filter(item => item.accepted_by).map(item => item.id);
+      if (conversationIds.length) {
+        const { data: recentMessages, error: previewError } = await supabase.from('messages')
+          .select('favor_request_id,body,created_at,sender_id,receiver_id,read_at')
+          .in('favor_request_id', conversationIds).eq('is_broadcast', false)
+          .order('created_at', { ascending: false }).limit(300);
+        if (previewError) throw previewError;
+        const previews = {};
+        (recentMessages || []).forEach(message => {
+          const key = message.favor_request_id;
+          if (!previews[key]) previews[key] = { body: message.body, created_at: message.created_at, unread: 0 };
+          if (message.receiver_id === activeUserId && !message.read_at) previews[key].unread += 1;
+        });
+        setChatPreviews(previews);
+      } else setChatPreviews({});
       const requestProfiles = await loadPublicReputations(validRequests.flatMap(item => [item.requester_id, item.accepted_by]));
       setFavorRequests(validRequests.filter(item => !hiddenIds.includes(item.requester_id) && !hiddenIds.includes(item.accepted_by)).map(item => ({
         ...item,
@@ -866,7 +926,12 @@ function AppContent() {
       const { data, error } = await supabase.rpc('get_user_reputation', { target_user_id: partnerId });
       if (!error) setChatPartnerRating(data?.[0] || null);
     }
-    try { await loadChatMessages(request.id); }
+    try {
+      await loadChatMessages(request.id);
+      await supabase.from('messages').update({ read_at: new Date().toISOString() })
+        .eq('favor_request_id', request.id).eq('receiver_id', session.user.id).is('read_at', null);
+      await loadMilestone4();
+    }
     catch (error) { Alert.alert('Chat load nahi hua', error?.message || 'Please retry.'); }
     finally { setChatLoading(false); }
   }
@@ -1038,14 +1103,14 @@ function AppContent() {
   }
 
   const mapHtml = useMemo(() => {
-    const isNearby = item => !!coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25;
+    const isNearby = item => !!coords && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= radarZone;
     const postPins = posts.filter(post => post.latitude != null && post.longitude != null && Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude)) && isNearby(post))
       .map(post => ({ type: 'post', id: post.id, lat: Number(post.latitude), lng: Number(post.longitude) }));
     const requestPins = favorRequests.filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && isNearby(item))
       .map(item => ({ type: 'request', id: item.id, lat: Number(item.latitude), lng: Number(item.longitude) }));
     const safeJson = JSON.stringify({ items: [...postPins, ...requestPins], coords }).replace(/</g, '\\u003c');
     return MAP_HTML.replace('__MAP_DATA__', safeJson);
-  }, [posts, favorRequests, coords]);
+  }, [posts, favorRequests, coords, radarZone]);
 
   const requestCategoryOptions = useMemo(() => {
     const categories = [...new Set(favorRequests.map(item => String(item.category || 'general').trim()).filter(Boolean))];
@@ -1066,9 +1131,12 @@ function AppContent() {
     const source = selectedMapPin.type === 'post' ? posts : favorRequests;
     return source.find(item => String(item.id) === String(selectedMapPin.id)) || null;
   }, [selectedMapPin, posts, favorRequests]);
-  const nearbyMapItemCount = coords ? [...posts, ...favorRequests].filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= 25).length : 0;
+  const nearbyMapItemCount = coords ? [...posts, ...favorRequests].filter(item => item.latitude != null && item.longitude != null && Number.isFinite(Number(item.latitude)) && Number.isFinite(Number(item.longitude)) && distanceKm(coords, { latitude: Number(item.latitude), longitude: Number(item.longitude) }) <= radarZone).length : 0;
   const selectedMapProfile = selectedMapPin?.type === 'request'
     ? selectedMapItem?.requesterProfile : selectedMapItem?.profile;
+  const unreadChatCount = Object.values(chatPreviews).reduce((sum, item) => sum + Number(item?.unread || 0), 0);
+  const unreadAlertCount = notifications.filter(item => !item.read_at).length;
+
   const selectedMapDistance = selectedMapItem && coords
     ? distanceKm(coords, { latitude: Number(selectedMapItem.latitude), longitude: Number(selectedMapItem.longitude) })
     : null;
@@ -1131,23 +1199,18 @@ function AppContent() {
                 <View style={styles.headerBrand}>
                   <View style={styles.logo}><Text style={styles.logoText}>✦</Text></View>
                   <Text style={styles.brand}>Karmic</Text>
+                  <TouchableOpacity style={styles.locationPill} onPress={enableLocation} disabled={busy}>
+                    <Text style={styles.locationPillText}>↗ 10 km</Text>
+                  </TouchableOpacity>
                 </View>
                 <TouchableOpacity style={styles.walletPill} onPress={() => { setWalletVisible(true); loadWallet().catch(error => Alert.alert('Wallet load nahi hua', error.message)); }}>
-                  <Text style={styles.walletPillText}>◈ {walletBalance.toLocaleString('en-IN')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.locationPill} onPress={enableLocation} disabled={busy}>
-                  <Text style={styles.locationPillText}>◎ {coords ? 'Within 10 km' : 'Enable location'}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.headerIcon} onPress={() => { setFeedTab('requests'); loadMilestone4(); }}>
-                  <Text style={styles.headerIconText}>♧</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.headerIcon} onPress={() => { setNotificationsVisible(true); loadNotifications(); }}>
-                  <Text style={styles.headerIconText}>🔔{notifications.some(item => !item.read_at) ? ' •' : ''}</Text>
+                  <Text style={styles.walletPillText}>◉ {walletBalance.toLocaleString('en-IN')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
                   <Text style={styles.headerIconText}>⌕</Text>
                 </TouchableOpacity>
               </View>
+              {viewMode === 'feed' ? <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginBottom:12, paddingHorizontal:3 }}><View><Text style={{color:'#F5F7FA',fontSize:12,fontWeight:'800'}}>{profileName || 'Community member'}</Text><Text style={{color:'#91A0AE',fontSize:10}}>@{session?.user?.email?.split('@')[0] || 'karmic.member'}</Text></View><Text style={{color:'#F4C95D',fontSize:11,fontWeight:'800'}}>★ {Number(profileReputation?.overall_reputation_score || 0).toFixed(1)} Reputation</Text></View> : null}
               {searchOpen ? <TextInput value={searchText} onChangeText={setSearchText} placeholder={feedTab === "requests" ? "Search requests..." : "Search community..."} placeholderTextColor="#858A95" style={[styles.searchInput, feedTab === "requests" && styles.requestSearchInput]} autoFocus /> : null}
               {viewMode === 'feed' ? (
                 <>
@@ -1161,30 +1224,34 @@ function AppContent() {
                   </View>
                   {feedTab === 'posts' ? (
                     <>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8, paddingVertical:10}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>setFeedCategory(key)} style={{paddingHorizontal:15,paddingVertical:9,borderRadius:18,backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
                       {feedLoading ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
                       {!feedLoading && !posts.some(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
-                      {posts.filter(post => !searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase())).map(post => (
+                      {posts.filter(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))).map(post => (
                         <View key={post.id} style={styles.postCard}>
                           <View style={styles.authorRow}>
                             {post.profile?.avatar_url ? <Image source={{ uri: post.profile.avatar_url }} style={styles.avatar} /> : <View style={styles.avatarFallback}><Text style={styles.avatarInitial}>{(post.profile?.display_name || 'K').slice(0,1).toUpperCase()}</Text></View>}
                             <View style={styles.authorDetails}>
                               <Text style={styles.postAuthor}>{post.profile?.display_name || 'Karmic member'}  ✦</Text>
-                              <Text style={styles.badgeText}>{reputationBadge(post.profile)} · {Number(post.profile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
+                              <Text style={styles.badgeText}>@{post.profile?.handle || 'karmic.member'} · {new Date(post.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text>
+                              <Text style={styles.badgeText}>⌖ {post.profile?.location_label || 'Nearby'}{typeof post.distance === 'number' ? ' · '+post.distance.toFixed(1)+' km' : ''} · {reputationBadge(post.profile)} {Number(post.profile?.overall_reputation_score || 0).toFixed(1)} ★</Text>
                             </View>
                             <Text style={styles.postDistance}>{typeof post.distance === 'number' ? post.distance.toFixed(1) + ' km' : 'Community'}</Text>
                           </View>
+                          <View style={{alignSelf:'flex-start',paddingHorizontal:10,paddingVertical:5,borderRadius:12,backgroundColor:'#071426',borderWidth:1,borderColor:'#19365B',marginTop:8}}><Text style={{color:'#F4C95D',fontSize:10,fontWeight:'800'}}>{String(post.category || 'Community').toUpperCase()}</Text></View>
                           <View style={styles.scorePill}>
                             <Text style={styles.scoreText}>Body {Number(post.profile?.body_language_score || 0).toFixed(1)} · Style {Number(post.profile?.style_score || 0).toFixed(1)} · Reputation {Number(post.profile?.reputation_score || 0).toFixed(1)}</Text>
                           </View>
                           {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
                           {post.description ? <Text style={styles.infoText}>{post.description}</Text> : null}
-                          {post.media_type === 'image' && post.media_url ? <TouchableOpacity activeOpacity={0.92} onPress={() => setMediaViewerPost(post)}><Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /></TouchableOpacity> : null}
+                          {post.media_type === 'image' && post.media_url ? <TouchableOpacity activeOpacity={0.92} onPress={() => setMediaViewerPost(post)}><Image source={{ uri: post.media_url }} style={styles.feedImage} resizeMode="cover" /><Text style={{color:'#91A0AE',fontSize:9,textAlign:'right',marginTop:4}}>Tap to expand</Text></TouchableOpacity> : null}
                           {post.media_type === 'video' && post.media_url ? <TouchableOpacity style={styles.videoCard} onPress={() => setMediaViewerPost(post)}><Text style={styles.videoText}>▶ Open full-screen video</Text></TouchableOpacity> : null}
                           <Text style={styles.postDate}>{new Date(post.created_at).toLocaleDateString()} · {new Date(post.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>
                           <View style={styles.postActionRow}>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostLike(post)}><Text style={[styles.postActionText, post.likedByMe && styles.postActionActive]}>{post.likedByMe ? '♥ Liked' : '♡ Like'} · {post.likesCount || 0}</Text></TouchableOpacity>
                             <TouchableOpacity style={styles.postActionButton} onPress={() => sharePost(post)}><Text style={styles.postActionText}>↗ Share · {post.sharesCount || 0}</Text></TouchableOpacity>
-                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◈ Send Coin</Text></TouchableOpacity> : null}
+                            <TouchableOpacity style={styles.postActionButton} onPress={() => togglePostBookmark(post)}><Text style={styles.postActionText}>{bookmarkedPostIds.includes(post.id) ? '▣ Saved' : '♧ Save'}</Text></TouchableOpacity>
+                            {post.user_id !== session?.user?.id ? <TouchableOpacity style={styles.postActionButton} onPress={() => { setCoinTargetPost(post); setCoinAmount('50'); }}><Text style={styles.postActionText}>◉ Tip • 50</Text></TouchableOpacity> : null}
                           </View>
                           {post.user_id !== session?.user?.id ? <View style={{ flexDirection:'row', gap:14, marginTop:8 }}><TouchableOpacity onPress={() => showReportOptions(post.user_id, { postId: post.id })}><Text style={styles.badgeText}>Report</Text></TouchableOpacity><TouchableOpacity onPress={() => blockUser(post.user_id)}><Text style={styles.acceptDisabledText}>Block</Text></TouchableOpacity></View> : null}
                         </View>
@@ -1252,8 +1319,10 @@ function AppContent() {
                     </>
                   )}
                 </>
-              ) : (
+              ) : viewMode === 'map' ? (
                 <View style={styles.mapCard}>
+                  <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><View><Text style={{color:'#F5F7FA',fontSize:21,fontWeight:'900'}}>Hyperlocal Radar</Text><Text style={{color:'#91A0AE',fontSize:11,marginTop:3}}>{favorRequests.filter(item=>item.status==='open' && coords && distanceKm(coords,{latitude:Number(item.latitude),longitude:Number(item.longitude)})<=radarZone).length} open favours • {nearbyMapItemCount} active pins within {radarZone} km</Text></View><TouchableOpacity onPress={enableLocation} style={{padding:10,borderRadius:16,borderWidth:1,borderColor:'#19365B'}}><Text style={{color:'#D6E4F2',fontSize:11,fontWeight:'800'}}>◎ Sync GPS</Text></TouchableOpacity></View>
+                  <View style={{flexDirection:'row',gap:8,marginBottom:12}}>{[2,5,10].map(km=><TouchableOpacity key={km} onPress={()=>setRadarZone(km)} style={{flex:1,paddingVertical:10,borderRadius:18,alignItems:'center',backgroundColor:radarZone===km?'rgba(244,201,93,0.12)':'#0B1424',borderWidth:1,borderColor:radarZone===km?'#806A31':'#19365B'}}><Text style={{color:radarZone===km?'#F4C95D':'#91A0AE',fontWeight:'800',fontSize:11}}>{km} km zone</Text></TouchableOpacity>)}</View>
                   <View style={styles.mapFrame}>
                     <WebView originWhitelist={['*']} source={{ html: mapHtml }} javaScriptEnabled domStorageEnabled onMessage={handleMapMessage} style={styles.map} />
                   </View>
@@ -1294,6 +1363,12 @@ function AppContent() {
                     </View>
                   ) : <Text style={styles.mapHint}>{!coords ? 'Enable location to see nearby posts and requests' : feedLoading || milestone4Loading ? 'Loading nearby pins…' : nearbyMapItemCount ? 'Tap a pin to preview details' : 'No nearby posts or requests yet'}</Text>}
                 </View>
+              ) : viewMode === 'chat' ? (
+                <ChatScreen requests={favorRequests} previews={chatPreviews} onOpenChat={openChat} loading={chatLoading || milestone4Loading} />
+              ) : viewMode === 'alerts' ? (
+                <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
+              ) : (
+                <ProfileScreen profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} />
               )}
             </View>
 
@@ -1308,22 +1383,11 @@ function AppContent() {
         ) : null}
         {screen === 'home' ? (
           <View style={styles.bottomNav}>
-            <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}>
-              <Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text>
-              <Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Home/Feed</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => { setSelectedMapPin(null); setViewMode('map'); loadFeed(); loadMilestone4(); }}>
-              <Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text>
-              <Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Map</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => setCreateVisible(true)}>
-              <View style={styles.navPlus}><Text style={styles.navPlusText}>＋</Text></View>
-              <Text style={styles.navLabel}>Create</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.navButton} onPress={() => { setProfileVisible(true); loadProfileSummary(); }}>
-              <Text style={styles.navIcon}>◉</Text>
-              <Text style={styles.navLabel}>Profile</Text>
-            </TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => setViewMode('feed')}><Text style={[styles.navIcon, viewMode === 'feed' && styles.navSelected]}>⌂</Text><Text style={[styles.navLabel, viewMode === 'feed' && styles.navSelected]}>Feed</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => { setSelectedMapPin(null); setViewMode('map'); loadFeed(); loadMilestone4(); }}><Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text><Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Radar</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('chat');loadMilestone4();}}><View><Text style={[styles.navIcon, viewMode === 'chat' && styles.navSelected]}>▢</Text>{unreadChatCount>0?<View style={{position:'absolute',right:-9,top:-5,minWidth:16,height:16,borderRadius:9,backgroundColor:'#F4C95D',alignItems:'center',justifyContent:'center',paddingHorizontal:3}}><Text style={{fontSize:9,color:'#17130A',fontWeight:'900'}}>{unreadChatCount}</Text></View>:null}</View><Text style={[styles.navLabel, viewMode === 'chat' && styles.navSelected]}>Chat</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('alerts');loadNotifications();}}><View><Text style={[styles.navIcon, viewMode === 'alerts' && styles.navSelected]}>♧</Text>{unreadAlertCount>0?<View style={{position:'absolute',right:-9,top:-5,minWidth:16,height:16,borderRadius:9,backgroundColor:'#F4C95D',alignItems:'center',justifyContent:'center',paddingHorizontal:3}}><Text style={{fontSize:9,color:'#17130A',fontWeight:'900'}}>{unreadAlertCount}</Text></View>:null}</View><Text style={[styles.navLabel, viewMode === 'alerts' && styles.navSelected]}>Alerts</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {setViewMode('profile');loadProfileSummary();}}><Text style={[styles.navIcon, viewMode === 'profile' && styles.navSelected]}>◉</Text><Text style={[styles.navLabel, viewMode === 'profile' && styles.navSelected]}>Profile</Text></TouchableOpacity>
           </View>
         ) : null}
         <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() => setCreateVisible(false)}>
@@ -1443,6 +1507,12 @@ function AppContent() {
                     <>
                       <Text style={styles.profileFieldLabel}>DISPLAY NAME</Text>
                       <TextInput value={profileDraft.displayName} onChangeText={value => setProfileDraft(current => ({ ...current, displayName: value }))} placeholder="Your display name" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={40} />
+                      <Text style={styles.profileFieldLabel}>PROFILE HANDLE</Text>
+                      <TextInput value={profileDraft.handle} onChangeText={value => setProfileDraft(current => ({ ...current, handle: value }))} placeholder="your.handle" placeholderTextColor="#77808f" style={styles.profileFieldInput} maxLength={24} autoCapitalize="none" />
+                      <Text style={styles.profileFieldLabel}>PROFILE PHOTO URL</Text>
+                      <TextInput value={profileDraft.avatarUrl} onChangeText={value => setProfileDraft(current => ({ ...current, avatarUrl: value }))} placeholder="https://..." placeholderTextColor="#77808f" style={styles.profileFieldInput} autoCapitalize="none" />
+                      <Text style={styles.profileFieldLabel}>COVER PHOTO URL</Text>
+                      <TextInput value={profileDraft.coverUrl} onChangeText={value => setProfileDraft(current => ({ ...current, coverUrl: value }))} placeholder="https://..." placeholderTextColor="#77808f" style={styles.profileFieldInput} autoCapitalize="none" />
                       <Text style={styles.profileFieldLabel}>BIO · UP TO 160 CHARACTERS</Text>
                       <TextInput value={profileDraft.bio} onChangeText={value => setProfileDraft(current => ({ ...current, bio: value }))} placeholder="A little about you..." placeholderTextColor="#77808f" style={[styles.profileFieldInput, styles.multiline]} multiline maxLength={160} />
                       <Text style={styles.profileFieldLabel}>LOCATION / AREA LABEL</Text>
