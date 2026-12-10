@@ -1,0 +1,168 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+type NewsItem = {
+  article_url: string;
+  title: string;
+  summary: string | null;
+  source_name: string;
+  published_at: string | null;
+  region: string;
+  provider: string;
+  fetched_at: string;
+};
+
+function cleanText(value: string) {
+  return value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/\s+/g, " ").trim();
+}
+
+function nodeText(parent: Element, selector: string) {
+  return parent.querySelector(selector)?.textContent?.trim() || "";
+}
+
+function parseGoogleRss(xml: string, fetchedAt: string): NewsItem[] {
+  const doc = new DOMParser().parseFromString(xml, "text/xml");
+  if (!doc) return [];
+  return Array.from(doc.querySelectorAll("item")).map((item) => {
+    const title = cleanText(nodeText(item, "title"));
+    const articleUrl = nodeText(item, "link");
+    const sourceName = cleanText(nodeText(item, "source")) ||
+      (title.includes(" - ") ? title.split(" - ").slice(-1)[0] : "Google News");
+    const description = cleanText(nodeText(item, "description")).slice(0, 420);
+    const pubDate = nodeText(item, "pubDate");
+    const parsedDate = pubDate ? new Date(pubDate) : null;
+    if (!title || !articleUrl || !/^https?:\/\//i.test(articleUrl)) return null;
+    return {
+      article_url: articleUrl,
+      title: title.slice(0, 300),
+      summary: description || null,
+      source_name: sourceName.slice(0, 120),
+      published_at: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null,
+      region: /rohtas|sasaram|dehri/i.test(title + " " + description) ? "Rohtas" : "Bihar",
+      provider: "google_news_rss",
+      fetched_at: fetchedAt,
+    };
+  }).filter((item): item is NewsItem => !!item);
+}
+
+async function fetchRss(fetchedAt: string): Promise<NewsItem[]> {
+  const queries = [
+    "Rohtas OR Sasaram OR Dehri on Sone",
+    "रोहतास OR सासाराम",
+    "Bihar news",
+  ];
+  const feeds = await Promise.all(queries.map(async (query) => {
+    const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) +
+      "&hl=hi&gl=IN&ceid=IN:hi";
+    const response = await fetch(url, { headers: { "User-Agent": "KarmicLocalNews/1.0" }, signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error("RSS returned HTTP " + response.status);
+    return parseGoogleRss(await response.text(), fetchedAt);
+  }));
+  const unique = new Map<string, NewsItem>();
+  for (const item of feeds.flat()) if (!unique.has(item.article_url)) unique.set(item.article_url, item);
+  return [...unique.values()].sort((a, b) =>
+    (b.published_at ? Date.parse(b.published_at) : 0) - (a.published_at ? Date.parse(a.published_at) : 0)
+  ).slice(0, 60);
+}
+
+async function fetchOptionalApi(apiKey: string, fetchedAt: string): Promise<NewsItem[]> {
+  const url = "https://gnews.io/api/v4/search?q=" + encodeURIComponent("Rohtas OR Sasaram OR Bihar") +
+    "&lang=hi&country=in&max=25&apikey=" + encodeURIComponent(apiKey);
+  const response = await fetch(url, { headers: { "User-Agent": "KarmicLocalNews/1.0" }, signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error("Optional news API returned HTTP " + response.status);
+  const body = await response.json();
+  return (body.articles || []).map((article: Record<string, unknown>) => ({
+    article_url: String(article.url || ""),
+    title: cleanText(String(article.title || "")).slice(0, 300),
+    summary: cleanText(String(article.description || "")).slice(0, 420) || null,
+    source_name: cleanText(String((article.source as Record<string, unknown> | undefined)?.name || "News source")).slice(0, 120),
+    published_at: article.publishedAt && !Number.isNaN(Date.parse(String(article.publishedAt))) ? new Date(String(article.publishedAt)).toISOString() : null,
+    region: /rohtas|sasaram|dehri/i.test(String(article.title || "") + " " + String(article.description || "")) ? "Rohtas" : "Bihar",
+    provider: "gnews_api",
+    fetched_at: fetchedAt,
+  })).filter((item: NewsItem) => item.article_url.startsWith("https://") && item.title);
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST" && req.method !== "GET") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), { status: 405, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceKey) {
+    return new Response(JSON.stringify({ error: "Supabase server configuration missing; cached feed remains available." }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+  }
+  const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const cacheCutoff = new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString();
+  const lockCutoff = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
+
+  const readCache = async () => {
+    const { data, error } = await admin.from("local_news").select("id,article_url,title,summary,source_name,published_at,region,provider,fetched_at")
+      .order("published_at", { ascending: false, nullsFirst: false }).limit(60);
+    if (error) throw error;
+    return data || [];
+  };
+
+  try {
+    const { data: state, error: stateError } = await admin.from("local_news_sync_state")
+      .select("last_synced_at").eq("id", "global").maybeSingle();
+    if (stateError) throw stateError;
+    const lastSynced = state?.last_synced_at ? Date.parse(state.last_synced_at) : 0;
+    let refreshed = false;
+
+    if (!lastSynced || lastSynced < Date.parse(cacheCutoff)) {
+      const { data: claimed, error: claimError } = await admin.from("local_news_sync_state")
+        .update({ refresh_started_at: nowIso })
+        .eq("id", "global")
+        .or("last_synced_at.is.null,last_synced_at.lt." + cacheCutoff)
+        .or("refresh_started_at.is.null,refresh_started_at.lt." + lockCutoff)
+        .select("id");
+      if (claimError) throw claimError;
+
+      if (claimed?.length) {
+        try {
+          const apiKey = Deno.env.get("NEWS_API_KEY")?.trim();
+          let items: NewsItem[] = [];
+          if (apiKey) {
+            try { items = await fetchOptionalApi(apiKey, nowIso); }
+            catch (apiError) { console.warn("[local-news] optional API failed; falling back to RSS", apiError); }
+          }
+          if (!items.length) items = await fetchRss(nowIso);
+          if (items.length) {
+            const { error: upsertError } = await admin.from("local_news").upsert(items, { onConflict: "article_url", ignoreDuplicates: false });
+            if (upsertError) throw upsertError;
+            await admin.from("local_news").delete().lt("fetched_at", new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString());
+          }
+          await admin.from("local_news_sync_state").update({ last_synced_at: nowIso, refresh_started_at: null }).eq("id", "global");
+          refreshed = true;
+        } catch (syncError) {
+          await admin.from("local_news_sync_state").update({ refresh_started_at: null }).eq("id", "global");
+          console.warn("[local-news] refresh failed; serving cached articles", syncError);
+        }
+      }
+    }
+
+    const articles = await readCache();
+    return new Response(JSON.stringify({ articles, refreshed, cacheHours: 3, provider: Deno.env.get("NEWS_API_KEY") ? "optional_api_or_google_news_rss" : "google_news_rss" }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
+    });
+  } catch (error) {
+    console.error("[local-news] handler failed", error);
+    return new Response(JSON.stringify({ error: "News cache unavailable", details: error instanceof Error ? error.message : String(error) }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+});
