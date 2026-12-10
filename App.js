@@ -919,7 +919,12 @@ function AppContent() {
       const { data, error } = await supabase.rpc('get_user_reputation', { target_user_id: partnerId });
       if (!error) setChatPartnerRating(data?.[0] || null);
     }
-    try { await loadChatMessages(request.id); }
+    try {
+      await loadChatMessages(request.id);
+      await supabase.from('messages').update({ read_at: new Date().toISOString() })
+        .eq('favor_request_id', request.id).eq('receiver_id', session.user.id).is('read_at', null);
+      await loadMilestone4();
+    }
     catch (error) { Alert.alert('Chat load nahi hua', error?.message || 'Please retry.'); }
     finally { setChatLoading(false); }
   }
