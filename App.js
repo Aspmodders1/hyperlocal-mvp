@@ -1164,18 +1164,12 @@ function AppContent() {
                 <View style={styles.headerBrand}>
                   <View style={styles.logo}><Text style={styles.logoText}>✦</Text></View>
                   <Text style={styles.brand}>Karmic</Text>
+                  <TouchableOpacity style={styles.locationPill} onPress={enableLocation} disabled={busy}>
+                    <Text style={styles.locationPillText}>↗ 10 km</Text>
+                  </TouchableOpacity>
                 </View>
                 <TouchableOpacity style={styles.walletPill} onPress={() => { setWalletVisible(true); loadWallet().catch(error => Alert.alert('Wallet load nahi hua', error.message)); }}>
-                  <Text style={styles.walletPillText}>◈ {walletBalance.toLocaleString('en-IN')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.locationPill} onPress={enableLocation} disabled={busy}>
-                  <Text style={styles.locationPillText}>◎ {coords ? 'Within 10 km' : 'Enable location'}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.headerIcon} onPress={() => { setFeedTab('requests'); loadMilestone4(); }}>
-                  <Text style={styles.headerIconText}>♧</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.headerIcon} onPress={() => { setNotificationsVisible(true); loadNotifications(); }}>
-                  <Text style={styles.headerIconText}>🔔{notifications.some(item => !item.read_at) ? ' •' : ''}</Text>
+                  <Text style={styles.walletPillText}>◉ {walletBalance.toLocaleString('en-IN')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.headerIcon} onPress={() => setSearchOpen(v => !v)}>
                   <Text style={styles.headerIconText}>⌕</Text>
