@@ -260,7 +260,7 @@ function AppContent() {
           bootstrappedUserId = null;
           setSession(null);
           setScreen('login');
-          setAuthReady(true);
+          if (_event !== 'INITIAL_SESSION') setAuthReady(true);
           return;
         }
         setSession(nextSession);
@@ -1517,7 +1517,7 @@ function AppContent() {
               ) : viewMode === 'alerts' ? (
                 <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
               ) : (
-                <ProfileScreen profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} onOpenMedia={setMediaViewerPost} />
+                <ProfileScreen profileName={profileName} handle={profileHandle || session?.user?.email?.split('@')[0]} avatarUrl={profileAvatarUrl} coverUrl={profileCoverUrl} bio={profileBio} area={profileArea} reputation={profileReputation} walletBalance={walletBalance} monthlyCoinsRemaining={monthlyCoinsRemaining} skills={profileSkills} interests={profileInterests} badges={profileBadges} completedCount={profileActivity.completedCount} posts={posts.filter(p=>p.user_id===session?.user?.id)} requests={favorRequests.filter(p=>p.requester_id===session?.user?.id)} savedPosts={posts.filter(p=>bookmarkedPostIds.includes(p.id))} tab={profileTab} onTab={setProfileTab} onEdit={()=>{setProfileVisible(true);beginProfileEdit();}} onChooseAvatar={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('avatar');}} onChooseCover={()=>{beginProfileEdit();setProfileVisible(true);chooseProfileImage('cover');}} onWallet={()=>{setWalletVisible(true);loadWallet().catch(e=>Alert.alert('Wallet load nahi hua',e.message));}} onSignOut={signOut} onLike={togglePostLike} onShare={sharePost} onTip={post=>{setCoinTargetPost(post);setCoinAmount('50');}} onBookmark={togglePostBookmark} onOpenMedia={setMediaViewerPost} />
               )}
             </View>
 
