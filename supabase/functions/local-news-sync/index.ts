@@ -16,6 +16,8 @@ type NewsItem = {
   region: string;
   provider: string;
   fetched_at: string;
+  image_url?: string | null;
+  content?: string | null;
 };
 
 function decodeEntities(value: string): string {
@@ -41,7 +43,7 @@ function xmlTagText(parent: string, tag: string): string {
   const match = parent.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
   return match?.[1] || "";
 }
-function parseGoogleRss(xml: string, fetchedAt: string): NewsItem[] {
+function parseGoogleRss(xml: string, fetchedAt: string, area: string, keywords: string[]): NewsItem[] {
   const blocks = xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
   return blocks.map((block) => {
     const title = cleanText(xmlTagText(block, "title"));
@@ -49,29 +51,48 @@ function parseGoogleRss(xml: string, fetchedAt: string): NewsItem[] {
     const sourceName = cleanText(xmlTagText(block, "source")) ||
       (title.includes(" - ") ? title.split(" - ").slice(-1)[0] : "Google News");
     const description = cleanText(xmlTagText(block, "description")).slice(0, 420);
+    const titleOnly = title.toLocaleLowerCase();
+    if (!keywords.some((keyword) => titleOnly.includes(keyword.toLocaleLowerCase()))) return null;
     const pubDate = cleanText(xmlTagText(block, "pubDate"));
     const parsedDate = pubDate ? new Date(pubDate) : null;
     if (!title || !articleUrl || !/^https?:\/\//i.test(articleUrl)) return null;
     return { article_url: articleUrl, title: title.slice(0, 300), summary: description || null,
       source_name: sourceName.slice(0, 120),
       published_at: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null,
-      region: /rohtas|sasaram|dehri/i.test(title + " " + description) ? "Rohtas" : "Bihar",
+      region: area,
       provider: "google_news_rss", fetched_at: fetchedAt };
   }).filter((item): item is NewsItem => !!item);
 }
 
 async function fetchRss(fetchedAt: string): Promise<NewsItem[]> {
-  const queries = [
-    "Rohtas OR Sasaram OR Dehri on Sone",
-    "रोहतास OR सासाराम",
-    "Bihar news",
+  const areas = [
+    { q: "Rohtas OR रोहतास", area: "Rohtas", keywords: ["rohtas", "रोहतास"] },
+    { q: "Sasaram OR सासाराम", area: "Sasaram", keywords: ["sasaram", "सासाराम"] },
+    { q: "Dehri on Sone OR डेहरी", area: "Dehri", keywords: ["dehri", "डेहरी"] },
+    { q: "Bikramganj OR बिक्रमगंज", area: "Bikramganj", keywords: ["bikramganj", "बिक्रमगंज"] },
+    { q: "Nokha Bihar OR नोखा", area: "Nokha", keywords: ["nokha", "नोखा"] },
+    { q: "Karakat OR काराकाट", area: "Karakat", keywords: ["karakat", "काराकाट"] },
+    { q: "Nasriganj OR नासरीगंज", area: "Nasriganj", keywords: ["nasriganj", "नासरीगंज"] },
+    { q: "Chenari OR चेनारी", area: "Chenari", keywords: ["chenari", "चेनारी"] },
+    { q: "Sheosagar OR शिवसागर", area: "Sheosagar", keywords: ["sheosagar", "शिवसागर"] },
+    { q: "Kochas OR कोचस", area: "Kochas", keywords: ["kochas", "कोचस"] },
+    { q: "Dinara Bihar OR दिनारा", area: "Dinara", keywords: ["dinara", "दिनारा"] },
+    { q: "Rajpur Rohtas OR राजपुर", area: "Rajpur", keywords: ["rajpur rohtas", "राजपुर रोहतास"] },
+    { q: "Suryapura OR सूर्यपुरा", area: "Suryapura", keywords: ["suryapura", "सूर्यपुरा"] },
+    { q: "Dawath OR दावथ", area: "Dawath", keywords: ["dawath", "दावथ"] },
+    { q: "Tilouthu OR तिलौथू", area: "Tilouthu", keywords: ["tilouthu", "तिलौथू"] },
   ];
-  const feeds = await Promise.all(queries.map(async (query) => {
-    const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(query) +
-      "&hl=hi&gl=IN&ceid=IN:hi";
-    const response = await fetch(url, { headers: { "User-Agent": "KarmicLocalNews/1.0" }, signal: AbortSignal.timeout(12000) });
-    if (!response.ok) throw new Error("RSS returned HTTP " + response.status);
-    return parseGoogleRss(await response.text(), fetchedAt);
+  const feeds = await Promise.all(areas.map(async ({ q, area, keywords }) => {
+    try {
+      const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(q) +
+        "&hl=hi&gl=IN&ceid=IN:hi";
+      const response = await fetch(url, { headers: { "User-Agent": "KarmicLocalNews/1.0" }, signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error("RSS returned HTTP " + response.status);
+      return parseGoogleRss(await response.text(), fetchedAt, area, keywords);
+    } catch (error) {
+      console.warn("[local-news] area feed failed; continuing with other areas", area, error);
+      return [];
+    }
   }));
   const unique = new Map<string, NewsItem>();
   for (const item of feeds.flat()) if (!unique.has(item.article_url)) unique.set(item.article_url, item);
@@ -80,22 +101,70 @@ async function fetchRss(fetchedAt: string): Promise<NewsItem[]> {
   ).slice(0, 60);
 }
 
-async function fetchOptionalApi(apiKey: string, fetchedAt: string): Promise<NewsItem[]> {
-  const url = "https://gnews.io/api/v4/search?q=" + encodeURIComponent("Rohtas OR Sasaram OR Bihar") +
-    "&lang=hi&country=in&max=25&apikey=" + encodeURIComponent(apiKey);
-  const response = await fetch(url, { headers: { "User-Agent": "KarmicLocalNews/1.0" }, signal: AbortSignal.timeout(12000) });
-  if (!response.ok) throw new Error("Optional news API returned HTTP " + response.status);
+function findRohtasArea(value: string): string | null {
+  const title = value.toLocaleLowerCase();
+  const areas: Array<[string, string[]]> = [
+    ["Rohtas", ["rohtas", "रोहतास"]],
+    ["Sasaram", ["sasaram", "सासाराम"]],
+    ["Dehri", ["dehri", "डेहरी"]],
+    ["Bikramganj", ["bikramganj", "बिक्रमगंज"]],
+    ["Nokha", ["nokha", "नोखा"]],
+    ["Karakat", ["karakat", "काराकाट"]],
+    ["Nasriganj", ["nasriganj", "नासरीगंज"]],
+    ["Chenari", ["chenari", "चेनारी"]],
+    ["Sheosagar", ["sheosagar", "शिवसागर"]],
+    ["Kochas", ["kochas", "कोचस"]],
+    ["Dinara", ["dinara", "दिनारा"]],
+    ["Rajpur", ["rajpur rohtas", "राजपुर रोहतास"]],
+    ["Suryapura", ["suryapura", "सूर्यपुरा"]],
+    ["Dawath", ["dawath", "दावथ"]],
+    ["Tilouthu", ["tilouthu", "तिलौथू"]],
+  ];
+  for (const [area, terms] of areas) {
+    if (terms.some((term) => title.includes(term))) return area;
+  }
+  return null;
+}
+
+async function fetchNewsData(apiKey: string, fetchedAt: string): Promise<NewsItem[]> {
+  const params = new URLSearchParams({
+    apikey: apiKey,
+    country: "in",
+    q: "(Rohtas OR Sasaram OR Dehri)",
+    size: "10",
+  });
+  const response = await fetch("https://newsdata.io/api/1/latest?" + params.toString(), {
+    headers: { "User-Agent": "KarmicLocalNews/1.0" },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error("NewsData.io returned HTTP " + response.status);
   const body = await response.json();
-  return (body.articles || []).map((article: Record<string, unknown>) => ({
-    article_url: String(article.url || ""),
-    title: cleanText(String(article.title || "")).slice(0, 300),
-    summary: cleanText(String(article.description || "")).slice(0, 420) || null,
-    source_name: cleanText(String((article.source as Record<string, unknown> | undefined)?.name || "News source")).slice(0, 120),
-    published_at: article.publishedAt && !Number.isNaN(Date.parse(String(article.publishedAt))) ? new Date(String(article.publishedAt)).toISOString() : null,
-    region: /rohtas|sasaram|dehri/i.test(String(article.title || "") + " " + String(article.description || "")) ? "Rohtas" : "Bihar",
-    provider: "gnews_api",
-    fetched_at: fetchedAt,
-  })).filter((item: NewsItem) => item.article_url.startsWith("https://") && item.title);
+  if (body.status !== "success" || !Array.isArray(body.results)) {
+    throw new Error("NewsData.io response was not successful");
+  }
+  return body.results.map((article: Record<string, unknown>) => {
+    const title = cleanText(String(article.title || "")).slice(0, 300);
+    const description = cleanText(String(article.description || ""));
+    const rawContent = cleanText(String(article.content || ""));
+    const articleUrl = String(article.link || "").trim();
+    const matchedArea = findRohtasArea(title);
+    if (!matchedArea) return null;
+    const published = String(article.pubDate || "");
+    const sourceName = cleanText(String(article.source_name || article.source_id || "News source"));
+    const image = String(article.image_url || "").trim();
+    return {
+      article_url: articleUrl,
+      title,
+      summary: (description || rawContent).slice(0, 1200) || null,
+      content: rawContent && !/ONLY AVAILABLE IN (PAID|CORPORATE) PLANS/i.test(rawContent) ? rawContent.slice(0, 16000) : null,
+      image_url: /^https:\/\//i.test(image) ? image : null,
+      source_name: sourceName.slice(0, 120),
+      published_at: published && !Number.isNaN(Date.parse(published)) ? new Date(published).toISOString() : null,
+      region: matchedArea,
+      provider: "newsdata_io",
+      fetched_at: fetchedAt,
+    } as NewsItem;
+  }).filter((item: NewsItem | null): item is NewsItem => !!item && item.article_url.startsWith("https://") && !!item.title);
 }
 
 Deno.serve(async (req: Request) => {
@@ -116,7 +185,7 @@ Deno.serve(async (req: Request) => {
   const lockCutoff = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
 
   const readCache = async () => {
-    const { data, error } = await admin.from("local_news").select("id,article_url,title,summary,source_name,published_at,region,provider,fetched_at")
+    const { data, error } = await admin.from("local_news").select("id,article_url,title,summary,content,image_url,source_name,published_at,region,provider,fetched_at")
       .order("published_at", { ascending: false, nullsFirst: false }).limit(60);
     if (error) throw error;
     return data || [];
@@ -140,13 +209,32 @@ Deno.serve(async (req: Request) => {
 
       if (claimed?.length) {
         try {
-          const apiKey = Deno.env.get("NEWS_API_KEY")?.trim();
-          let items: NewsItem[] = [];
+          const { data: storedApiKey, error: keyError } = await admin.rpc("get_newsdata_api_key");
+          if (keyError) console.warn("[local-news] NewsData.io key lookup unavailable; using RSS", keyError);
+          const apiKey = typeof storedApiKey === "string" ? storedApiKey.trim() : "";
+          let dataItems: NewsItem[] = [];
+          let rssItems: NewsItem[] = [];
           if (apiKey) {
-            try { items = await fetchOptionalApi(apiKey, nowIso); }
-            catch (apiError) { console.warn("[local-news] optional API failed; falling back to RSS", apiError); }
+            try {
+              dataItems = await fetchNewsData(apiKey, nowIso);
+            } catch (apiError) {
+              console.warn("[local-news] NewsData.io failed; RSS will be used", apiError);
+            }
           }
-          if (!items.length) items = await fetchRss(nowIso);
+          try {
+            rssItems = await fetchRss(nowIso);
+          } catch (rssError) {
+            if (!dataItems.length) throw rssError;
+            console.warn("[local-news] Some RSS area feeds failed; keeping NewsData.io results", rssError);
+          }
+          const merged = new Map<string, NewsItem>();
+          for (const item of [...dataItems, ...rssItems]) {
+            if (!merged.has(item.article_url)) merged.set(item.article_url, item);
+          }
+          let items = [...merged.values()].sort((a, b) =>
+            (b.published_at ? Date.parse(b.published_at) : 0) - (a.published_at ? Date.parse(a.published_at) : 0)
+          ).slice(0, 60);
+          const activeProvider = dataItems.length ? "newsdata_io+google_news_rss" : "google_news_rss";
           if (!items.length) throw new Error("News provider returned no usable articles; retry will remain available.");
           const { error: upsertError } = await admin.from("local_news").upsert(items, { onConflict: "article_url", ignoreDuplicates: false });
           if (upsertError) throw upsertError;
@@ -161,7 +249,7 @@ Deno.serve(async (req: Request) => {
     }
 
     const articles = await readCache();
-    return new Response(JSON.stringify({ articles, refreshed, cacheHours: 3, provider: Deno.env.get("NEWS_API_KEY") ? "optional_api_or_google_news_rss" : "google_news_rss" }), {
+    return new Response(JSON.stringify({ articles, refreshed, cacheHours: 3, provider: articles[0]?.provider || "google_news_rss" }), {
       headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
     });
   } catch (error) {
