@@ -1,7 +1,10 @@
 name: Karmic Standalone Android APK
 
-# APK builds are intentionally manual-only. Source polish pushes must never build an APK.
+# Temporary one-time cloud build for the validated main branch.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
