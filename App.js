@@ -8,8 +8,16 @@ import WebView from 'react-native-webview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
+import * as Notifications from 'expo-notifications';
 import { createClient, processLock } from '@supabase/supabase-js';
 import { ProfileScreen, ChatScreen, AlertsScreen } from './KarmicScreens';
+
+const KARMIC_APP_VERSION = '1.0.0';
+const KARMIC_UPDATE_CONFIG_URL = 'https://raw.githubusercontent.com/Aspmodders1/hyperlocal-mvp/main/app-update.json';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
 
 const SUPABASE_URL = 'https://lcaeyihygysnmepghdud.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_o6wDyZ1dCloX6G3VLBULLw_PT5_1iWd';
@@ -217,6 +225,39 @@ function AppContent() {
   const [blockedUserIds, setBlockedUserIds] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [notificationsVisible, setNotificationsVisible] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
+
+  async function checkForKarmicUpdate() {
+    try {
+      const response = await fetch(KARMIC_UPDATE_CONFIG_URL + '?t=' + Date.now(), { headers: { 'Cache-Control': 'no-cache' } });
+      if (!response.ok) return;
+      const info = await response.json();
+      const current = KARMIC_APP_VERSION.split('.').map(Number);
+      const latest = String(info.latestVersion || '').split('.').map(Number);
+      const newer = latest.length === 3 && latest.some((part, index) => part > (current[index] || 0) && latest.slice(0, index).every((v, i) => v === (current[i] || 0)));
+      if (newer && info.downloadUrl) setUpdateInfo(info);
+    } catch (error) {
+      console.warn('[Karmic update check]', error?.message || error);
+    }
+  }
+
+  async function ensureKarmicNotificationPermission() {
+    try {
+      await Notifications.setNotificationChannelAsync('karmic-alerts', {
+        name: 'Karmic Alerts',
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 250, 150, 250],
+        lightColor: '#34D399',
+      });
+      const asked = await AsyncStorage.getItem('karmic_notification_permission_asked_v1');
+      if (asked) return;
+      await AsyncStorage.setItem('karmic_notification_permission_asked_v1', '1');
+      const current = await Notifications.getPermissionsAsync();
+      if (!current.granted) await Notifications.requestPermissionsAsync();
+    } catch (error) {
+      console.warn('[Karmic notification permission]', error?.message || error);
+    }
+  }
 
   async function runStartupTasks(user) {
     const results = await Promise.allSettled([
@@ -254,6 +295,8 @@ function AppContent() {
       setScreen('home');
       setAuthReady(true);
       await runStartupTasks(activeSession.user);
+      ensureKarmicNotificationPermission();
+      checkForKarmicUpdate();
     };
     const runSessionBootstrap = async () => {
       try {
@@ -309,6 +352,13 @@ function AppContent() {
       mounted = false;
       try { authSubscription?.unsubscribe?.(); } catch (error) { console.warn('Auth unsubscribe:', error?.message); }
     };
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') checkForKarmicUpdate();
+    });
+    return () => subscription?.remove?.();
   }, []);
 
   // Refresh the cached Bihar/Rohtas feed when the app returns to foreground.
@@ -1223,6 +1273,18 @@ function AppContent() {
           if (payload?.new?.kind === 'coin_tip_received' || payload?.new?.kind === 'monthly_coins_granted') {
             loadWallet(session.user.id).catch(error => console.warn('[Karmic wallet realtime refresh]', error?.message || error));
           }
+          Notifications.getPermissionsAsync().then(permission => {
+            if (!permission.granted) return;
+            return Notifications.scheduleNotificationAsync({
+              content: {
+                title: payload?.new?.title || 'Karmic alert',
+                body: payload?.new?.body || 'Aapke liye ek naya update hai.',
+                sound: 'default',
+                data: { notificationId: payload?.new?.id || null },
+              },
+              trigger: null,
+            });
+          }).catch(error => console.warn('[Karmic local notification]', error?.message || error));
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'local_posts' }, refreshPosts)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'favor_requests' }, refreshRequests)
@@ -1921,6 +1983,23 @@ function AppContent() {
               }}><Text style={styles.primaryText}>Open original article ↗</Text></TouchableOpacity>
             </ScrollView>
           </View></View>
+        </Modal>
+        <Modal visible={!!updateInfo} transparent animationType="fade" onRequestClose={() => setUpdateInfo(null)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalSheet}>
+              <Text style={styles.modalEyebrow}>KARMIC · UPDATE</Text>
+              <Text style={styles.modalTitle}>Naya update available</Text>
+              <Text style={{ color: '#D8E2E8', fontSize: 14, lineHeight: 22, marginTop: 12 }}>
+                Karmic ka version {updateInfo?.latestVersion} available hai. Naye features aur fixes ke liye update install karein.
+              </Text>
+              <TouchableOpacity style={[styles.primaryButton, { marginTop: 20 }]} onPress={() => {
+                if (updateInfo?.downloadUrl) Linking.openURL(updateInfo.downloadUrl).catch(() => Alert.alert('Update link nahi khula', 'Thodi der baad dobara try karein.'));
+              }}>
+                <Text style={styles.primaryText}>Update Karmic</Text>
+              </TouchableOpacity>
+              {!updateInfo?.mandatory ? <TouchableOpacity onPress={() => setUpdateInfo(null)}><Text style={styles.link}>Abhi nahi</Text></TouchableOpacity> : null}
+            </View>
+          </View>
         </Modal>
     </SafeAreaView>
   );
