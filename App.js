@@ -320,7 +320,9 @@ function AppContent() {
       Alert.alert('Display name check karein', 'Naam 2 se 40 characters ke beech hona chahiye.');
       return;
     }
-    const handle = String(profileDraft.handle || '').trim().replace(/^@/, '').toLowerCase();\n    if (handle && !/^[a-z0-9._]{3,24}$/.test(handle)) { Alert.alert('Handle check karein', 'Handle 3-24 characters ka ho aur letters, numbers, dot ya underscore use kare.'); return; }\n    const bio = String(profileDraft.bio || '').trim().slice(0, 160);
+    const handle = String(profileDraft.handle || '').trim().replace(/^@/, '').toLowerCase();
+    if (handle && !/^[a-z0-9._]{3,24}$/.test(handle)) { Alert.alert('Handle check karein', 'Handle 3-24 characters ka ho aur letters, numbers, dot ya underscore use kare.'); return; }
+    const bio = String(profileDraft.bio || '').trim().slice(0, 160);
     const area = String(profileDraft.area || '').trim().slice(0, 60);
     const skills = parseProfileTags(profileDraft.skills);
     const interests = parseProfileTags(profileDraft.interests);
