@@ -1,7 +1,7 @@
 import 'react-native-url-polyfill/auto';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView,
+  ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, SafeAreaView,
   ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
 import WebView from 'react-native-webview';
@@ -287,6 +287,16 @@ function AppContent() {
       try { authSubscription?.unsubscribe?.(); } catch (error) { console.warn('Auth unsubscribe:', error?.message); }
     };
   }, []);
+
+  // Refresh the cached Bihar/Rohtas feed when the app returns to foreground.
+  // The Edge Function enforces its own 3-hour cache window, so this is a cheap cache read between refreshes.
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') loadLocalNews();
+    });
+    return () => subscription?.remove?.();
+  }, [session?.user?.id]);
 
   async function ensureProfile(user) {
     if (!user?.id) return;
