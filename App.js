@@ -1384,6 +1384,7 @@ function AppContent() {
                   {feedTab === 'posts' ? (
                     <>
                       <ScrollView horizontal style={{flexGrow:0,maxHeight:40}} showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8,paddingVertical:3,alignItems:'center',flexGrow:0}}>{[['all','All'],['favours','Favours'],['tech','Tech'],['errands','Errands'],['community','Community'],['local-news','Local News']].map(([key,label])=><TouchableOpacity key={key} onPress={()=>{setFeedCategory(key);if(key==='local-news')loadLocalNews();}} style={{alignSelf:'flex-start',height:32,paddingHorizontal:14,borderRadius:18,justifyContent:'center',backgroundColor:feedCategory===key?'rgba(244,201,93,0.15)':'#0B1424',borderWidth:1,borderColor:feedCategory===key?'#806A31':'#19365B'}}><Text style={{color:feedCategory===key?'#F4C95D':'#91A0AE',fontSize:11,fontWeight:'800'}}>{label}</Text></TouchableOpacity>)}</ScrollView>
+                      {feedCategory === 'local-news' ? <TouchableOpacity onPress={loadLocalNews} disabled={localNewsLoading} style={{alignSelf:'flex-end',paddingHorizontal:11,paddingVertical:7,borderRadius:12,backgroundColor:'rgba(52,211,153,0.09)',borderWidth:1,borderColor:'rgba(52,211,153,0.24)',marginTop:5,marginBottom:4}}><Text style={{color:'#34D399',fontSize:10,fontWeight:'800'}}>{localNewsLoading ? 'Refreshing…' : '↻ Refresh Bihar / Rohtas news'}</Text></TouchableOpacity> : null}
                       {(feedLoading || (feedCategory === 'local-news' && localNewsLoading)) ? <ActivityIndicator color="#34D399" style={{ margin: 18 }} /> : null}
                       {!feedLoading && feedCategory !== 'local-news' && !posts.some(post => (feedCategory === 'all' || String(post.category || 'community').toLowerCase() === feedCategory) && (!searchText || (post.title + ' ' + (post.description || '') + ' ' + (post.profile?.display_name || '')).toLowerCase().includes(searchText.toLowerCase()))) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching posts' : 'No posts yet'}</Text> : null}
                       {feedCategory === 'local-news' && !localNewsLoading && !localNews.some(item => !searchText || (item.title + ' ' + (item.summary || '') + ' ' + (item.source_name || '')).toLowerCase().includes(searchText.toLowerCase())) ? <Text style={styles.emptyStateText}>{searchText ? 'No matching local news' : 'Local news abhi available nahi hai. Refresh karke dobara dekhein.'}</Text> : null}
@@ -1786,7 +1787,8 @@ function AppContent() {
         </Modal>
         <Modal visible={walletVisible} transparent animationType="slide" onRequestClose={() => setWalletVisible(false)}>
           <View style={styles.modalBackdrop}>
-            <View style={styles.modalSheet}>
+            <View style={[styles.modalSheet,{maxHeight:'86%'}]}>
+              <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:18}}>
               <View style={styles.modalHeadingRow}>
                 <View><Text style={styles.modalEyebrow}>KARMIC COINS</Text><Text style={styles.modalTitle}>Your wallet</Text></View>
                 <TouchableOpacity onPress={() => setWalletVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
@@ -1813,6 +1815,7 @@ function AppContent() {
                   </View>
                 ))}
                 {!walletTransactions.length ? <Text style={styles.emptyStateText}>No wallet activity yet</Text> : null}
+              </ScrollView>
               </ScrollView>
             </View>
           </View>
