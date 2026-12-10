@@ -79,3 +79,15 @@ Tables used:
 The workflow validates the Expo config and Android JavaScript bundle, then creates/links the EAS project (if needed) and requests an internal-distribution APK. The APK is built on EAS cloud builders, not on your phone. EAS free-plan build limits apply.
 
 If the EAS project is not yet linked, the first workflow run uses the account associated with `EXPO_TOKEN` to initialize it. Keep the generated Expo project linked to this repository for subsequent builds.
+
+
+## Social feed and Karmic Coins update
+
+- Photo and video posts use the existing `community-media` Storage bucket (20 MB limit); videos can be recorded from the in-app camera flow.
+- Tap a post photo/video to open the full-screen media viewer.
+- Posts support persistent likes, share tracking, and Karmic Coin tips.
+- `local_post_likes` and `local_post_shares` store feed engagement.
+- `karmic_coin_wallets`, `karmic_coin_ledger`, and `karmic_coin_transfers` provide an RLS-protected wallet, monthly 1,500-coin grant, and atomic post-owner tips.
+- Monthly grants are idempotent per UTC calendar month. Coin transfers validate the sender, recipient/post ownership, and available balance inside a database trigger.
+- Coin pack prices are displayed in the app (including 1,000 coins for ₹20), but checkout is intentionally not enabled until a payment provider and server-side payment verification webhook are configured. The app never credits purchased coins from a client-side button.
+- Existing favor requests, 10 km acceptance, map, chat, dual completion, ratings, notifications, and report/block schema are retained.
