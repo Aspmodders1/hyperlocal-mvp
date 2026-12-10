@@ -38,7 +38,7 @@ create policy user_trust_requests_read_participant on public.user_trust_requests
 for select to authenticated using (sender_id = (select auth.uid()) or recipient_id = (select auth.uid()));
 drop policy if exists user_trust_requests_insert_sender on public.user_trust_requests;
 create policy user_trust_requests_insert_sender on public.user_trust_requests
-for insert to authenticated with check (sender_id = (select auth.uid()) and sender_id <> recipient_id);
+for insert to authenticated with check (user_direct_messages.sender_id = (select auth.uid()) and user_direct_messages.sender_id <> user_direct_messages.recipient_id);
 drop policy if exists user_trust_requests_update_recipient on public.user_trust_requests;
 create policy user_trust_requests_update_recipient on public.user_trust_requests
 for update to authenticated using (recipient_id = (select auth.uid()) and status = 'pending')
@@ -81,12 +81,12 @@ alter table public.user_direct_messages enable row level security;
 drop policy if exists user_direct_messages_read_accepted on public.user_direct_messages;
 create policy user_direct_messages_read_accepted on public.user_direct_messages
 for select to authenticated using (
-  (sender_id = (select auth.uid()) or recipient_id = (select auth.uid()))
+  (user_direct_messages.sender_id = (select auth.uid()) or user_direct_messages.recipient_id = (select auth.uid()))
   and exists (
     select 1 from public.user_trust_requests r
     where r.status = 'accepted'
-      and ((r.sender_id = sender_id and r.recipient_id = recipient_id)
-        or (r.sender_id = recipient_id and r.recipient_id = sender_id))
+      and ((r.sender_id = user_direct_messages.sender_id and r.recipient_id = user_direct_messages.recipient_id)
+        or (r.sender_id = user_direct_messages.recipient_id and r.recipient_id = user_direct_messages.sender_id))
   )
 );
 drop policy if exists user_direct_messages_insert_accepted on public.user_direct_messages;
@@ -100,11 +100,20 @@ for insert to authenticated with check (
         or (r.sender_id = recipient_id and r.recipient_id = sender_id))
   )
 );
-drop policy if exists user_direct_messages_read_receipt on public.user_direct_messages;
-create policy user_direct_messages_read_receipt on public.user_direct_messages
-for update to authenticated using (recipient_id = (select auth.uid()))
-with check (recipient_id = (select auth.uid()));
-grant select,insert,update on public.user_direct_messages to authenticated;
+grant select,insert on public.user_direct_messages to authenticated;
+
+create or replace function private.notify_karmic_direct_message()
+returns trigger language plpgsql security definer set search_path = pg_catalog, public as $
+begin
+  insert into public.in_app_notifications(user_id,kind,title,body,actor_id)
+  values(new.recipient_id,'direct_message','New Karmic message','Aapko ek naya private message mila hai.',new.sender_id);
+  return new;
+end;
+$;
+revoke all on function private.notify_karmic_direct_message() from public,anon,authenticated;
+drop trigger if exists karmic_direct_message_notify on public.user_direct_messages;
+create trigger karmic_direct_message_notify after insert on public.user_direct_messages
+for each row execute function private.notify_karmic_direct_message();
 
 do $$
 begin
