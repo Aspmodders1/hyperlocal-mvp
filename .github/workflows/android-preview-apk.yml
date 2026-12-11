@@ -7,6 +7,11 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/android-preview-apk.yml'
+      - 'App.js'
+      - 'KarmicScreens.js'
+      - 'app.json'
+      - 'package.json'
+      - 'supabase/migrations/**'
 
 permissions:
   contents: write
