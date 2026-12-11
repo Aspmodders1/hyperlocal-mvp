@@ -11,6 +11,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
 import { createClient, processLock } from '@supabase/supabase-js';
 import { ProfileScreen, ChatScreen, AlertsScreen } from './KarmicScreens';
+import KarmicVideoStudio from './KarmicVideoStudio';
 
 const KARMIC_APP_VERSION = '1.0.3';
 const KARMIC_UPDATE_CONFIG_URL = 'https://raw.githubusercontent.com/Aspmodders1/hyperlocal-mvp/main/app-update.json';
@@ -1866,6 +1867,8 @@ function AppContent() {
                 </View>
               ) : viewMode === 'chat' ? (
                 <ChatScreen requests={favorRequests} previews={chatPreviews} currentUserId={session?.user?.id} onOpenChat={openChat} loading={chatLoading || milestone4Loading} />
+              ) : viewMode === 'studio' ? (
+                <KarmicVideoStudio supabase={supabase} />
               ) : viewMode === 'alerts' ? (
                 <AlertsScreen notifications={notifications} loading={notificationsLoading} onOpen={openNotification} onMarkRead={async()=>{try{const {error}=await supabase.from('in_app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',session.user.id).is('read_at',null);if(error)throw error;await loadNotifications(session.user.id);}catch(error){Alert.alert('Alerts update nahi hue',error.message);}}} />
               ) : (
@@ -1888,6 +1891,7 @@ function AppContent() {
             <TouchableOpacity style={styles.navButton} onPress={() => { Keyboard.dismiss(); setSearchOpen(false); setSearchText(''); setSelectedMapPin(null); setViewMode('map'); loadFeed(); loadMilestone4(); }}><Text style={[styles.navIcon, viewMode === 'map' && styles.navSelected]}>⌖</Text><Text style={[styles.navLabel, viewMode === 'map' && styles.navSelected]}>Radar</Text></TouchableOpacity>
             <TouchableOpacity style={styles.navButton} onPress={() => {Keyboard.dismiss();setSearchOpen(false);setSearchText('');setViewMode('chat');loadMilestone4();}}><View><Text style={[styles.navIcon, viewMode === 'chat' && styles.navSelected]}>▢</Text>{unreadChatCount>0?<View style={{position:'absolute',right:-9,top:-5,minWidth:16,height:16,borderRadius:9,backgroundColor:'#F4C95D',alignItems:'center',justifyContent:'center',paddingHorizontal:3}}><Text style={{fontSize:9,color:'#17130A',fontWeight:'900'}}>{unreadChatCount}</Text></View>:null}</View><Text style={[styles.navLabel, viewMode === 'chat' && styles.navSelected]}>Chat</Text></TouchableOpacity>
             <TouchableOpacity style={styles.navButton} onPress={() => {Keyboard.dismiss();setSearchOpen(false);setSearchText('');setViewMode('alerts');loadNotifications();}}><View><Text style={[styles.navIcon, viewMode === 'alerts' && styles.navSelected]}>♧</Text>{unreadAlertCount>0?<View style={{position:'absolute',right:-9,top:-5,minWidth:16,height:16,borderRadius:9,backgroundColor:'#F4C95D',alignItems:'center',justifyContent:'center',paddingHorizontal:3}}><Text style={{fontSize:9,color:'#17130A',fontWeight:'900'}}>{unreadAlertCount}</Text></View>:null}</View><Text style={[styles.navLabel, viewMode === 'alerts' && styles.navSelected]}>Alerts</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.navButton} onPress={() => {Keyboard.dismiss();setSearchOpen(false);setSearchText('');setViewMode('studio');}}><Text style={[styles.navIcon, viewMode === 'studio' && styles.navSelected]}>✦</Text><Text style={[styles.navLabel, viewMode === 'studio' && styles.navSelected]}>Studio</Text></TouchableOpacity>
             <TouchableOpacity style={styles.navButton} onPress={() => {Keyboard.dismiss();setSearchOpen(false);setSearchText('');setViewMode('profile');loadProfileSummary();}}><Text style={[styles.navIcon, viewMode === 'profile' && styles.navSelected]}>◉</Text><Text style={[styles.navLabel, viewMode === 'profile' && styles.navSelected]}>Profile</Text></TouchableOpacity>
           </View>
         ) : null}
