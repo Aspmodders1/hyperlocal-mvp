@@ -1970,7 +1970,8 @@ function AppContent() {
                     <TextInput value={requestTitle} onChangeText={setRequestTitle} placeholder="What favour do you need?" placeholderTextColor="#77808f" style={styles.input} maxLength={120} />
                     <TextInput value={requestDescription} onChangeText={setRequestDescription} placeholder="Add details (optional)" placeholderTextColor="#77808f" style={[styles.input, styles.multiline]} multiline />
                     <TextInput value={requestCategory} onChangeText={setRequestCategory} placeholder="Category" placeholderTextColor="#77808f" style={styles.input} maxLength={40} />
-                    <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location'}</Text></TouchableOpacity>
+                    <Text style={{color:'#F4C95D',fontSize:11,marginTop:2,marginBottom:7}}>Location required · nearby helpers ko request dikhane ke liye.</Text>
+                    <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location (required)'}</Text></TouchableOpacity>
                     <TouchableOpacity style={styles.primaryButton} onPress={submitFavorRequest} disabled={busy}>
                       {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Send request</Text>}
                     </TouchableOpacity>
