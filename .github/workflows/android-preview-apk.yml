@@ -1,4 +1,4 @@
-name: Karmic APK Build and Release 1.0.2 — DEBUG signing
+name: Karmic APK Build and Release 1.0.3 — DEBUG signing
 
 # Build only after the main-branch source validation workflow has succeeded.
 on:
@@ -85,17 +85,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Karmic-1.0.2-APK
+          name: Karmic-1.0.3-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: Karmic 1.0.2
+          tag_name: v1.0.3
+          name: Karmic 1.0.3
           body: |
-            Karmic 1.0.2 (debug-signed APK).
+            Karmic 1.0.3 (debug-signed APK).
             - Area-wise Rohtas news feeds and cache refresh improvements.
             - Existing community, favours, trust, chat, wallet and safety features retained.
             - Update popup points to this release.
