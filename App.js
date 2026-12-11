@@ -422,13 +422,12 @@ function AppContent() {
     if (!raw) return;
     setPublicProfileLoading(true);
     try {
+      const query = supabase.from('users').select('id,public_id,display_name,handle,avatar_url,cover_url,bio,location_label,skills,interests,badges');
       const isPublicId = /^ASP\d{6,}$/i.test(raw);
-      const { data: matches, error } = await supabase.rpc('get_public_profiles', {
-        target_user_ids: isPublicId ? null : [raw],
-        target_public_id: isPublicId ? raw.toUpperCase() : null,
-      });
+      const { data: user, error } = isPublicId
+        ? await query.ilike('public_id', raw.toUpperCase()).maybeSingle()
+        : await query.eq('id', raw).maybeSingle();
       if (error) throw error;
-      const user = (matches || [])[0] || null;
       if (!user) { Alert.alert('Member nahi mila', 'ASP ID check karke dobara search karein.'); return; }
       if (user.id === session?.user?.id) { setPublicProfile(null); setViewMode('profile'); return; }
       const [{ data: reputation }, { count: trustCount }, { data: posts, error: postsError }, { data: request }] = await Promise.all([
@@ -762,7 +761,7 @@ function AppContent() {
     if (!ids.length) return {};
     const [{ data, error }, { data: publicProfiles, error: profileError }] = await Promise.all([
       supabase.rpc('get_public_reputation', { target_user_ids: ids }),
-      supabase.rpc('get_public_profiles', { target_user_ids: ids, target_public_id: null }),
+      supabase.from('users').select('id,public_id,display_name,handle,avatar_url,cover_url,location_label').in('id', ids),
     ]);
     if (error) throw error;
     if (profileError) console.warn('Public profile details:', profileError.message);
