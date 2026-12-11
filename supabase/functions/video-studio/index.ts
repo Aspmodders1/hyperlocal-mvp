@@ -37,6 +37,36 @@ Deno.serve(async (req: Request) => {
       .eq("id", jobId).eq("user_id", authData.user.id).maybeSingle();
     if (error) return json({ error: "Could not read video job" }, 500);
     if (!job) return json({ error: "Video job not found" }, 404);
+
+    const workerUrl = Deno.env.get("KARMIC_VIDEO_WORKER_URL");
+    const workerToken = Deno.env.get("KARMIC_VIDEO_WORKER_TOKEN");
+    const { data: internal } = await admin.from("karmic_video_jobs")
+      .select("worker_job_id").eq("id", jobId).eq("user_id", authData.user.id).maybeSingle();
+    if (workerUrl && workerToken && internal?.worker_job_id && job.status !== "completed" && job.status !== "failed") {
+      try {
+        const base = new URL(workerUrl);
+        if (base.protocol !== "https:") throw new Error("Worker URL must use HTTPS");
+        const response = await fetch(new URL("/jobs/" + encodeURIComponent(internal.worker_job_id), base).toString(), {
+          headers: { "Authorization": "Bearer " + workerToken },
+          signal: AbortSignal.timeout(12000),
+        });
+        if (response.ok) {
+          const worker = await response.json();
+          const nextStatus = ["queued", "processing", "completed", "failed"].includes(worker.status) ? worker.status : job.status;
+          const resultUrl = typeof worker.result_url === "string" && worker.result_url.startsWith("https://") ? worker.result_url : null;
+          const errorMessage = typeof worker.error_message === "string" ? worker.error_message.slice(0, 500) : null;
+          if (nextStatus !== job.status || resultUrl !== job.result_url || errorMessage !== job.error_message) {
+            const { data: updated } = await admin.from("karmic_video_jobs")
+              .update({ status: nextStatus, result_url: resultUrl, error_message: errorMessage, updated_at: new Date().toISOString() })
+              .eq("id", jobId).eq("user_id", authData.user.id)
+              .select("id,status,duration_seconds,result_url,error_message,created_at,updated_at").single();
+            if (updated) return json({ job: updated });
+          }
+        }
+      } catch (workerError) {
+        console.warn("[video-studio] worker status check failed", workerError);
+      }
+    }
     return json({ job });
   }
 
