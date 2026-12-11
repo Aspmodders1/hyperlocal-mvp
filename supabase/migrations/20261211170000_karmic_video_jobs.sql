@@ -19,7 +19,7 @@ alter table public.karmic_video_jobs enable row level security;
 drop policy if exists "Users can read their own Karmic video jobs" on public.karmic_video_jobs;
 create policy "Users can read their own Karmic video jobs"
   on public.karmic_video_jobs for select
-  to authenticated using (auth.uid() = user_id);
+  to authenticated using ((select auth.uid()) = user_id);
 
 revoke all on public.karmic_video_jobs from anon, authenticated;
 grant select on public.karmic_video_jobs to authenticated;
