@@ -15,7 +15,7 @@
    - `KARMIC_VIDEO_WORKER_TOKEN`: long random bearer token shared with that worker.
 4. Worker contract:
    - `POST /jobs` with JSON `{ job_id, prompt, duration_seconds }`, bearer token; return `{ worker_job_id: string }`.
-   - The worker must update job status/results through a separately authenticated callback or a follow-up backend endpoint. Do not give the worker the Supabase service-role key.
+   - `GET /jobs/{worker_job_id}` with the same bearer token; return `{ status: queued|processing|completed|failed, result_url?: https URL, error_message?: string }`. Karmic polls this endpoint through Supabase. Do not give the worker the Supabase service-role key.
 5. Until a real worker is deployed and configured, the function returns `WORKER_NOT_CONFIGURED` and makes no external call.
 
 ## Not yet production complete
