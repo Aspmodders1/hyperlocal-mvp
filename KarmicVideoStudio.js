@@ -52,7 +52,7 @@ export default function KarmicVideoStudio({ supabase }) {
           <Text style={{ color:duration===seconds?C.green:C.muted, fontWeight:'800', fontSize:12 }}>{seconds<60?seconds+' sec':seconds/60+' min'}</Text>
         </TouchableOpacity>)}
       </View>
-      <TouchableOpacity onPress={createVideo} disabled={busy} style={{ marginTop:18, minHeight:50, borderRadius:14, backgroundColor:C.green, alignItems:'center', justifyContent:'center', opacity:busy?.65:1 }}>
+      <TouchableOpacity onPress={createVideo} disabled={busy} style={{ marginTop:18, minHeight:50, borderRadius:14, backgroundColor:C.green, alignItems:'center', justifyContent:'center', opacity:busy ? 0.65 : 1 }}>
         {busy ? <ActivityIndicator color={C.bg}/> : <Text style={{ color:C.bg, fontWeight:'900', fontSize:14 }}>✦  Create video</Text>}
       </TouchableOpacity>
       {!!message && <Text style={{ color:C.gold, fontSize:12, lineHeight:18, marginTop:12 }}>{message}</Text>}
