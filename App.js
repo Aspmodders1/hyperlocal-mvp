@@ -1609,7 +1609,8 @@ function AppContent() {
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="light-content" backgroundColor="#0B0E14" translucent={false} />
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
+      {/* Android already resizes the app window for the keyboard. Applying KeyboardAvoidingView height as well double-shrinks the ScrollView and leaves a large blank gap. Keep KAV only for iOS. */}
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
         <ScrollView ref={feedScrollRef} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           {startupError ? (
             <View style={{ marginBottom: 12, padding: 13, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(52,211,153,0.35)' }}>
