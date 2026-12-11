@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 const C = { bg:'#0B0E14', panel:'#071426', panel2:'#0D1B31', border:'#19365B', gold:'#F4C95D', blue:'#60A5FA', green:'#34D399', text:'#F5F7FA', muted:'#91A0AE', red:'#FCA5A5' };
 
@@ -17,19 +17,30 @@ export default function KarmicVideoStudio({ supabase }) {
     setBusy(true); setMessage('Secure backend se connection ho raha hai…'); setJob(null);
     try {
       const { data, error } = await supabase.functions.invoke('video-studio', {
-        body: { prompt: cleanPrompt, duration_seconds: duration }
+        body: { action: 'create', prompt: cleanPrompt, duration_seconds: duration }
       });
-      if (error) {
-        const detail = error.message || 'Backend request failed';
-        setMessage(detail.includes('404') ? 'Video backend abhi deploy nahi hua hai. UI ready hai; backend deploy aur GPU provider configure karna baaki hai.' : detail);
+      if (error) { setMessage(error.message || 'Backend request failed'); return; }
+      if (data?.code === 'WORKER_NOT_CONFIGURED') {
+        setMessage('Abhi free GPU worker connected nahi hai. Command submit nahi hui aur koi API call ya charge nahi laga.');
         return;
       }
-      if (data?.code === 'PROVIDER_NOT_CONFIGURED') {
-        setMessage('Video GPU provider abhi configure nahi hai. Koi paid API call nahi hui aur koi charge nahi laga.');
-        return;
+      if (data?.error) { setMessage(data.error); return; }
+      let current = data?.job || null;
+      if (!current?.id) { setMessage('Backend se valid job ID nahi mili.'); return; }
+      setJob(current);
+      setMessage('Video job queue mein hai. Karmic progress check kar raha hai…');
+      for (let attempt = 0; attempt < 90; attempt += 1) {
+        if (current.status === 'completed' || current.status === 'failed') break;
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        const { data: statusData, error: statusError } = await supabase.functions.invoke('video-studio', {
+          body: { action: 'status', job_id: current.id }
+        });
+        if (statusError) { setMessage('Job submit ho gayi; status abhi check nahi ho pa raha. Baad mein Studio kholkar dobara check karein.'); break; }
+        if (statusData?.job) { current = statusData.job; setJob(current); }
       }
-      setJob(data || null);
-      setMessage(data?.status === 'queued' ? 'Video job queue mein bhej diya gaya hai.' : 'Backend response mil gaya. Job details neeche hain.');
+      if (current.status === 'completed') setMessage('Video ready hai. Neeche result link khol sakte hain.');
+      else if (current.status === 'failed') setMessage(current.error_message || 'Video generation fail hui.');
+      else setMessage('Job abhi processing mein hai. Studio mein baad mein status dobara check karein.');
     } catch (error) {
       setMessage(error?.message || 'Video request complete nahi hui.');
     } finally { setBusy(false); }
@@ -56,7 +67,12 @@ export default function KarmicVideoStudio({ supabase }) {
         {busy ? <ActivityIndicator color={C.bg}/> : <Text style={{ color:C.bg, fontWeight:'900', fontSize:14 }}>✦  Create video</Text>}
       </TouchableOpacity>
       {!!message && <Text style={{ color:C.gold, fontSize:12, lineHeight:18, marginTop:12 }}>{message}</Text>}
-      {job ? <Text selectable style={{ color:C.muted, fontSize:10, lineHeight:16, marginTop:10 }}>{JSON.stringify(job, null, 2).slice(0,4000)}</Text> : null}
+      {job ? <View style={{ marginTop:12, padding:12, borderRadius:12, backgroundColor:'#030A16', borderWidth:1, borderColor:C.border }}>
+        <Text style={{ color:C.text, fontWeight:'800', fontSize:12 }}>Job: {job.status || 'queued'}</Text>
+        {job.error_message ? <Text style={{ color:C.red, fontSize:11, marginTop:6 }}>{job.error_message}</Text> : null}
+        {job.result_url ? <TouchableOpacity onPress={() => { if (typeof Linking !== 'undefined') Linking.openURL(job.result_url); }}><Text style={{ color:C.green, fontSize:12, marginTop:8, fontWeight:'800' }}>Open finished video</Text></TouchableOpacity> : null}
+        <Text selectable style={{ color:C.muted, fontSize:9, marginTop:6 }}>Job ID: {job.id}</Text>
+      </View> : null}
     </View>
     <View style={{ backgroundColor:C.panel2, borderWidth:1, borderColor:C.border, borderRadius:18, padding:15 }}>
       <Text style={{ color:C.text, fontSize:13, fontWeight:'900', marginBottom:8 }}>Production pipeline</Text>
