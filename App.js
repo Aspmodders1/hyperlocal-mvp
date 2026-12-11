@@ -422,11 +422,13 @@ function AppContent() {
     if (!raw) return;
     setPublicProfileLoading(true);
     try {
-      const query = supabase.from('users').select('id,public_id,display_name,handle,avatar_url,cover_url,bio,location_label,skills,interests,badges');
-      const { data: user, error } = /^ASP\\d{6,}$/i.test(raw)
-        ? await query.ilike('public_id', raw.toUpperCase()).maybeSingle()
-        : await query.eq('id', raw).maybeSingle();
+      const isPublicId = /^ASP\d{6,}$/i.test(raw);
+      const { data: matches, error } = await supabase.rpc('get_public_profiles', {
+        target_user_ids: isPublicId ? null : [raw],
+        target_public_id: isPublicId ? raw.toUpperCase() : null,
+      });
       if (error) throw error;
+      const user = (matches || [])[0] || null;
       if (!user) { Alert.alert('Member nahi mila', 'ASP ID check karke dobara search karein.'); return; }
       if (user.id === session?.user?.id) { setPublicProfile(null); setViewMode('profile'); return; }
       const [{ data: reputation }, { count: trustCount }, { data: posts, error: postsError }, { data: request }] = await Promise.all([
@@ -449,7 +451,7 @@ function AppContent() {
 
   async function searchPublicMember() {
     const id = searchText.trim().toUpperCase();
-    if (!/^ASP\\d{6,}$/.test(id)) {
+    if (!/^ASP\d{6,}$/.test(id)) {
       Alert.alert('ASP ID enter karein', 'Member search ke liye ASP ke baad wala number enter karein, jaise ASP000123.');
       return;
     }
@@ -760,7 +762,7 @@ function AppContent() {
     if (!ids.length) return {};
     const [{ data, error }, { data: publicProfiles, error: profileError }] = await Promise.all([
       supabase.rpc('get_public_reputation', { target_user_ids: ids }),
-      supabase.from('users').select('id,public_id,display_name,handle,avatar_url,cover_url,location_label').in('id', ids),
+      supabase.rpc('get_public_profiles', { target_user_ids: ids, target_public_id: null }),
     ]);
     if (error) throw error;
     if (profileError) console.warn('Public profile details:', profileError.message);
@@ -1146,14 +1148,23 @@ function AppContent() {
     );
   }
 
+  function closeCreateModal() {
+    Keyboard.dismiss();
+    setCreateVisible(false);
+    setCreateMode('post');
+    setPostTitle('');
+    setPostDescription('');
+    setPostCategory('general');
+    setPostMedia(null);
+    setRequestTitle('');
+    setRequestDescription('');
+    setRequestCategory('delivery');
+  }
+
   async function createPost() {
     const title = postTitle.trim() || postDescription.trim().slice(0, 110);
     if (!title && !postMedia) {
       Alert.alert('Post likhein', 'Text, photo ya video me se kuch add karein.');
-      return;
-    }
-    if (!coords) {
-      Alert.alert('Location zaroori hai', 'Post publish karne se pehle Enable my location dabayein.');
       return;
     }
     setBusy(true);
@@ -1177,13 +1188,10 @@ function AppContent() {
         description: postDescription.trim() || null,
         category: postCategory.trim() || 'general',
         media_url: mediaUrl, media_type: mediaType,
-        latitude: coords.latitude, longitude: coords.longitude, status: 'active',
+        latitude: coords?.latitude ?? null, longitude: coords?.longitude ?? null, status: 'active',
       });
       if (error) throw error;
-      setPostTitle('');
-      setPostDescription('');
-      setPostMedia(null);
-      setCreateVisible(false);
+      closeCreateModal();
       Alert.alert('Post published', 'Aapki post sabhi signed-in users ki feed me dikh sakti hai.');
       await loadFeed();
     } catch (error) {
@@ -1269,9 +1277,7 @@ function AppContent() {
         status: 'open',
       });
       if (error) throw error;
-      setRequestTitle('');
-      setRequestDescription('');
-      setCreateVisible(false);
+      closeCreateModal();
       Alert.alert('Request post ho gayi', 'Ab yeh sabhi signed-in users ko dikh sakti hai; accept sirf 10 km ke andar hoga.');
       await loadMilestone4();
     } catch (error) {
@@ -1929,13 +1935,13 @@ function AppContent() {
             </View></View>
           </KeyboardAvoidingView>
         </Modal>
-        <Modal visible={createVisible} transparent animationType="slide" onRequestClose={() => setCreateVisible(false)}>
+        <Modal visible={createVisible} transparent animationType="slide" onRequestClose={closeCreateModal}>
           <KeyboardAvoidingView style={styles.modalKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0}>
           <View style={styles.modalBackdrop}>
             <View style={styles.modalSheet}>
               <View style={styles.modalHeadingRow}>
                 <View><Text style={styles.modalEyebrow}>KARMIC</Text><Text style={styles.modalTitle}>{createMode === 'post' ? 'Create a post' : 'Ask for a favour'}</Text></View>
-                <TouchableOpacity onPress={() => setCreateVisible(false)} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
+                <TouchableOpacity onPress={closeCreateModal} style={styles.closeButton}><Text style={styles.closeText}>×</Text></TouchableOpacity>
               </View>
               <View style={styles.createModeSwitch}>
                 <TouchableOpacity style={[styles.createModeTab, createMode === 'post' && styles.createModeTabActive]} onPress={() => setCreateMode('post')}>
@@ -1954,7 +1960,7 @@ function AppContent() {
                     <TouchableOpacity style={styles.glassButton} onPress={choosePostMedia} disabled={busy}><Text style={styles.secondaryText}>＋ Add photo or video</Text></TouchableOpacity>
                     <TouchableOpacity style={styles.glassButton} onPress={recordPostVideo} disabled={busy}><Text style={styles.secondaryText}>● Record a video (up to 60 sec)</Text></TouchableOpacity>
                     {postMedia ? <Text style={styles.infoText}>Selected: {postMedia.fileName || postMedia.mediaType}{postMedia.isRecorded ? ' · recorded' : ''}</Text> : null}
-                    <TouchableOpacity style={styles.glassButton} onPress={enableLocation} disabled={busy}><Text style={styles.secondaryText}>◎ {coords ? 'Location ready' : 'Enable location'}</Text></TouchableOpacity>
+                    <Text style={{color:'#8995A2',fontSize:11,marginTop:4,marginBottom:8}}>Location optional · nearby posts ke liye location on kar sakte hain.</Text>
                     <TouchableOpacity style={styles.primaryButton} onPress={createPost} disabled={busy}>
                       {busy ? <ActivityIndicator color="#0B0E14" /> : <Text style={styles.primaryText}>Publish post</Text>}
                     </TouchableOpacity>
