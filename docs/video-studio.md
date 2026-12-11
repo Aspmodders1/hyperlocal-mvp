@@ -1,22 +1,30 @@
 # Karmic Video Studio
 
-## What is included
-- Expo screen with prompt and target duration selection.
-- Authenticated Supabase Edge Function.
-- Per-user job table with row-level security.
-- Server-side worker adapter. Provider credentials are never placed in the mobile app.
-- Status lookup for a job owned by the signed-in user.
+## Current cloud-video integration
+- Karmic sends authenticated jobs to the Supabase Edge Function.
+- The Edge Function calls Agnes AI's cloud video API; no GPU is needed on the phone or in Karmic.
+- The initial integration creates one vertical 4, 8, or 12 second clip with `agnes-video-2.5-flash`.
+- The provider returns a `video_id`; Karmic polls the provider server-side and stores the completed HTTPS result URL.
+- Agnes API credentials stay in Supabase Edge Function secrets and are never sent to the mobile app.
+- Free/default video generation is rate-limited (published reference: 1 executable request per minute). Provider promotions, access, quotas, and model availability can change.
 
-## Deploy
-1. Apply `supabase/migrations/20261211170000_karmic_video_jobs.sql`.
-2. Deploy `supabase/functions/video-studio/index.ts`.
-3. Configure Edge Function secrets:
-   - `KARMIC_VIDEO_WORKER_URL`: HTTPS base URL for a GPU worker.
-   - `KARMIC_VIDEO_WORKER_TOKEN`: long random bearer token shared with that worker.
-4. Worker contract:
-   - `POST /jobs` with JSON `{ job_id, prompt, duration_seconds }`, bearer token; return `{ worker_job_id: string }`.
-   - `GET /jobs/{worker_job_id}` with the same bearer token; return `{ status: queued|processing|completed|failed, result_url?: https URL, error_message?: string }`. Karmic polls this endpoint through Supabase. Do not give the worker the Supabase service-role key.
-5. Until a real worker is deployed and configured, the function returns `WORKER_NOT_CONFIGURED` and makes no external call.
+## Required secret
+Add `AGNES_API_KEY` under the Supabase project's Edge Function secrets. Do not paste the key into chat, app source, GitHub, or the mobile app. Until this secret exists, the function returns `VIDEO_PROVIDER_NOT_CONFIGURED` and makes no provider request.
+
+## API contract used
+- Create: `POST https://apihub.agnes-ai.com/v1/videos`
+- Model: `agnes-video-2.5-flash`
+- Poll: `GET https://apihub.agnes-ai.com/agnesapi?video_id=<VIDEO_ID>&model_name=agnes-video-2.5-flash`
+- The provider API is asynchronous. Karmic throttles provider polling server-side so app status refreshes do not cause a tight provider polling loop.
+
+## Optional legacy GPU worker
+The previous `KARMIC_VIDEO_WORKER_URL` and `KARMIC_VIDEO_WORKER_TOKEN` adapter remains as a fallback if Agnes is not configured. It requires an HTTPS worker implementing:
+- `POST /jobs` with `{ job_id, prompt, duration_seconds }`, returning `{ worker_job_id }`.
+- `GET /jobs/{worker_job_id}`, returning `{ status, result_url?, error_message? }`.
 
 ## Not yet production complete
-This repository does not contain the GPU worker implementation, a free always-on GPU host, voice synthesis, subtitle alignment, scene generation, or FFmpeg rendering pipeline. This PR does not claim those are live. A GPU worker needs a host with the required GPU and model weights. Free notebook runtimes are temporary and cannot be treated as an always-on server.
+This integration generates one short clip, not a 15-second-to-5-minute finished video. Multi-scene script planning, multiple clip generation, voiceover, subtitle alignment, FFmpeg stitching, and final MP4 packaging are not implemented yet. Those require additional orchestration and a rendering service. The current change does not claim those features are live.
+
+## Validation
+- Validate the Expo JS bundle and Supabase function deployment.
+- A real provider generation test requires an authorized Agnes API key with video-model access. Do not use a paid plan or billing upgrade without explicit approval.
