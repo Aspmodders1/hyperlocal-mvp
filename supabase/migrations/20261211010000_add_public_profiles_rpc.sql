@@ -1,3 +1,8 @@
+-- Allow community posts without GPS; only favour requests require a precise location.
+alter table public.local_posts
+  alter column latitude drop not null,
+  alter column longitude drop not null;
+
 -- Public, authenticated-only profile lookup for feed cards and ASP ID search.
 -- Returns safe profile fields only; never exposes email or precise coordinates.
 create or replace function public.get_public_profiles(
