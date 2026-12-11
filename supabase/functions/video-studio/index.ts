@@ -9,11 +9,15 @@ const corsHeaders = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+const AGNES_BASE = "https://apihub.agnes-ai.com";
+const AGNES_MODEL = "agnes-video-2.5-flash";
+const FINAL_SELECT = "id,status,duration_seconds,result_url,error_message,created_at,updated_at";
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
-  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
   if (!token) return json({ error: "Authentication required" }, 401);
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
@@ -33,15 +37,61 @@ Deno.serve(async (req: Request) => {
     const jobId = typeof body.job_id === "string" ? body.job_id : "";
     if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json({ error: "Invalid job ID" }, 400);
     const { data: job, error } = await admin.from("karmic_video_jobs")
-      .select("id,status,duration_seconds,result_url,error_message,created_at,updated_at")
-      .eq("id", jobId).eq("user_id", authData.user.id).maybeSingle();
+      .select(FINAL_SELECT).eq("id", jobId).eq("user_id", authData.user.id).maybeSingle();
     if (error) return json({ error: "Could not read video job" }, 500);
     if (!job) return json({ error: "Video job not found" }, 404);
 
-    const workerUrl = Deno.env.get("KARMIC_VIDEO_WORKER_URL");
-    const workerToken = Deno.env.get("KARMIC_VIDEO_WORKER_TOKEN");
     const { data: internal } = await admin.from("karmic_video_jobs")
       .select("worker_job_id").eq("id", jobId).eq("user_id", authData.user.id).maybeSingle();
+
+    if (internal?.worker_job_id?.startsWith("agnes:") && job.status !== "completed" && job.status !== "failed") {
+      const lastPoll = Date.parse(job.updated_at);
+      // The app checks status frequently; avoid repeatedly polling the provider.
+      if (!Number.isFinite(lastPoll) || Date.now() - lastPoll >= 15000) {
+        const agnesKey = Deno.env.get("AGNES_API_KEY");
+        if (!agnesKey) return json({ job, code: "AGNES_API_KEY_NOT_CONFIGURED" });
+        const videoId = internal.worker_job_id.slice("agnes:".length);
+        try {
+          const pollUrl = new URL("/agnesapi", AGNES_BASE);
+          pollUrl.searchParams.set("video_id", videoId);
+          pollUrl.searchParams.set("model_name", AGNES_MODEL);
+          const response = await fetch(pollUrl, {
+            headers: { "Authorization": "Bearer " + agnesKey },
+            signal: AbortSignal.timeout(12000),
+          });
+          const now = new Date().toISOString();
+          if (response.ok) {
+            const provider = await response.json();
+            const rawStatus = String(provider.status || "").toLowerCase();
+            const nextStatus = ["completed", "succeeded", "success", "done"].includes(rawStatus)
+              ? "completed"
+              : ["failed", "error", "cancelled"].includes(rawStatus) ? "failed" : job.status;
+            const candidateUrl = provider.url || provider.video_url || provider.data?.url;
+            const resultUrl = typeof candidateUrl === "string" && candidateUrl.startsWith("https://") ? candidateUrl : null;
+            const rawError = provider.error_message || provider.message || provider.error;
+            const errorMessage = nextStatus === "failed"
+              ? (typeof rawError === "string" ? rawError.slice(0, 500) : "Agnes video generation failed")
+              : null;
+            const { data: updated } = await admin.from("karmic_video_jobs")
+              .update({ status: nextStatus, result_url: resultUrl, error_message: errorMessage, updated_at: now })
+              .eq("id", jobId).eq("user_id", authData.user.id).select(FINAL_SELECT).single();
+            if (updated) return json({ job: updated });
+          } else {
+            await admin.from("karmic_video_jobs").update({ updated_at: now })
+              .eq("id", jobId).eq("user_id", authData.user.id);
+          }
+        } catch (providerError) {
+          console.warn("[video-studio] Agnes status check failed", providerError);
+          await admin.from("karmic_video_jobs").update({ updated_at: new Date().toISOString() })
+            .eq("id", jobId).eq("user_id", authData.user.id);
+        }
+      }
+      return json({ job });
+    }
+
+    // Keep compatibility with the original optional GPU-worker contract.
+    const workerUrl = Deno.env.get("KARMIC_VIDEO_WORKER_URL");
+    const workerToken = Deno.env.get("KARMIC_VIDEO_WORKER_TOKEN");
     if (workerUrl && workerToken && internal?.worker_job_id && job.status !== "completed" && job.status !== "failed") {
       try {
         const base = new URL(workerUrl);
@@ -58,8 +108,7 @@ Deno.serve(async (req: Request) => {
           if (nextStatus !== job.status || resultUrl !== job.result_url || errorMessage !== job.error_message) {
             const { data: updated } = await admin.from("karmic_video_jobs")
               .update({ status: nextStatus, result_url: resultUrl, error_message: errorMessage, updated_at: new Date().toISOString() })
-              .eq("id", jobId).eq("user_id", authData.user.id)
-              .select("id,status,duration_seconds,result_url,error_message,created_at,updated_at").single();
+              .eq("id", jobId).eq("user_id", authData.user.id).select(FINAL_SELECT).single();
             if (updated) return json({ job: updated });
           }
         }
@@ -74,22 +123,65 @@ Deno.serve(async (req: Request) => {
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   const duration = Number(body.duration_seconds);
   if (!prompt || prompt.length > 2000) return json({ error: "Prompt must contain 1–2000 characters" }, 400);
-  if (![15, 30, 60, 180, 300].includes(duration)) return json({ error: "Unsupported duration" }, 400);
+  if (![4, 8, 12].includes(duration)) return json({ error: "Choose a clip length of 4, 8, or 12 seconds" }, 400);
 
+  const agnesKey = Deno.env.get("AGNES_API_KEY");
   const workerUrl = Deno.env.get("KARMIC_VIDEO_WORKER_URL");
   const workerToken = Deno.env.get("KARMIC_VIDEO_WORKER_TOKEN");
-  if (!workerUrl || !workerToken) {
-    return json({ code: "WORKER_NOT_CONFIGURED", message: "No GPU worker is configured. No external API was called." }, 200);
+  if (!agnesKey && (!workerUrl || !workerToken)) {
+    return json({
+      code: "VIDEO_PROVIDER_NOT_CONFIGURED",
+      message: "Add AGNES_API_KEY as a Supabase Edge Function secret to enable cloud video generation. No external API was called.",
+    }, 200);
   }
-  let base: URL;
-  try { base = new URL(workerUrl); } catch { return json({ error: "Invalid worker URL" }, 500); }
-  if (base.protocol !== "https:") return json({ error: "Worker URL must use HTTPS" }, 500);
 
   const { data: inserted, error: insertError } = await admin.from("karmic_video_jobs")
     .insert({ user_id: authData.user.id, prompt, duration_seconds: duration, status: "queued" })
     .select("id,status,duration_seconds,created_at").single();
   if (insertError || !inserted) return json({ error: "Could not create video job" }, 500);
 
+  if (agnesKey) {
+    try {
+      const response = await fetch(new URL("/v1/videos", AGNES_BASE), {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + agnesKey, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: AGNES_MODEL,
+          prompt,
+          mode: "text",
+          seconds: String(duration),
+          size: "720P",
+          aspect_ratio: "9:16",
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const provider = await response.json().catch(() => ({}));
+      const videoId = typeof provider.video_id === "string" ? provider.video_id : typeof provider.id === "string" ? provider.id : "";
+      if (!response.ok || !videoId) {
+        const safeMessage = response.status === 429
+          ? "Agnes free video rate limit reached. Wait before trying again."
+          : response.status === 401 || response.status === 403
+            ? "Agnes API key is invalid or does not have video access."
+            : "Agnes could not accept this video request.";
+        await admin.from("karmic_video_jobs").update({ status: "failed", error_message: safeMessage, updated_at: new Date().toISOString() }).eq("id", inserted.id);
+        return json({ error: safeMessage, code: response.status === 429 ? "PROVIDER_RATE_LIMITED" : "PROVIDER_REQUEST_FAILED" }, response.status === 429 ? 429 : 502);
+      }
+      const { data: updated } = await admin.from("karmic_video_jobs")
+        .update({ status: "processing", worker_job_id: "agnes:" + videoId, updated_at: new Date().toISOString() })
+        .eq("id", inserted.id).eq("user_id", authData.user.id)
+        .select(FINAL_SELECT).single();
+      return json({ job: updated || { ...inserted, status: "processing" } });
+    } catch (providerError) {
+      console.error("[video-studio] Agnes create request failed", providerError);
+      await admin.from("karmic_video_jobs").update({ status: "failed", error_message: "Could not connect to Agnes video API.", updated_at: new Date().toISOString() }).eq("id", inserted.id);
+      return json({ error: "Could not connect to Agnes video API." }, 502);
+    }
+  }
+
+  // Optional legacy GPU worker fallback.
+  let base: URL;
+  try { base = new URL(workerUrl!); } catch { return json({ error: "Invalid worker URL" }, 500); }
+  if (base.protocol !== "https:") return json({ error: "Worker URL must use HTTPS" }, 500);
   try {
     const workerResponse = await fetch(new URL("/jobs", base).toString(), {
       method: "POST",
@@ -102,8 +194,10 @@ Deno.serve(async (req: Request) => {
       await admin.from("karmic_video_jobs").update({ status: "failed", error_message: "GPU worker rejected the job", updated_at: new Date().toISOString() }).eq("id", inserted.id);
       return json({ error: "GPU worker could not accept this job" }, 502);
     }
-    await admin.from("karmic_video_jobs").update({ status: "processing", worker_job_id: workerBody.worker_job_id, updated_at: new Date().toISOString() }).eq("id", inserted.id);
-    return json({ job: { ...inserted, status: "processing" } });
+    const { data: updated } = await admin.from("karmic_video_jobs")
+      .update({ status: "processing", worker_job_id: workerBody.worker_job_id, updated_at: new Date().toISOString() })
+      .eq("id", inserted.id).eq("user_id", authData.user.id).select(FINAL_SELECT).single();
+    return json({ job: updated || { ...inserted, status: "processing" } });
   } catch (error) {
     console.error("[video-studio] worker request failed", error);
     await admin.from("karmic_video_jobs").update({ status: "failed", error_message: "GPU worker connection failed", updated_at: new Date().toISOString() }).eq("id", inserted.id);
