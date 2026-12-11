@@ -63,11 +63,11 @@ Deno.serve(async (req: Request) => {
           if (response.ok) {
             const provider = await response.json();
             const rawStatus = String(provider.status || "").toLowerCase();
-            const nextStatus = ["completed", "succeeded", "success", "done"].includes(rawStatus)
-              ? "completed"
-              : ["failed", "error", "cancelled"].includes(rawStatus) ? "failed" : job.status;
             const candidateUrl = provider.url || provider.video_url || provider.data?.url;
             const resultUrl = typeof candidateUrl === "string" && candidateUrl.startsWith("https://") ? candidateUrl : null;
+            const nextStatus = ["completed", "succeeded", "success", "done"].includes(rawStatus)
+              ? (resultUrl ? "completed" : job.status)
+              : ["failed", "error", "cancelled"].includes(rawStatus) ? "failed" : job.status;
             const rawError = provider.error_message || provider.message || provider.error;
             const errorMessage = nextStatus === "failed"
               ? (typeof rawError === "string" ? rawError.slice(0, 500) : "Agnes video generation failed")
