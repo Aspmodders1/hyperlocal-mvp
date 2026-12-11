@@ -872,7 +872,9 @@ function AppContent() {
         trustCount: trustCounts[post.user_id] || 0,
         trustedByMe: trustedUserIds.has(post.user_id),
         trustRequestStatus: trustRequestStatusMap[post.user_id] || null,
-        distance: location ? distanceKm(location, { latitude: post.latitude, longitude: post.longitude }) : null,
+        distance: location && post.latitude != null && post.longitude != null && Number.isFinite(Number(post.latitude)) && Number.isFinite(Number(post.longitude))
+          ? distanceKm(location, { latitude: Number(post.latitude), longitude: Number(post.longitude) })
+          : null,
       }));
       setPosts(visible);
     } catch (error) {
