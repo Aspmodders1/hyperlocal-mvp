@@ -1,4 +1,4 @@
-name: Karmic APK Build and Release — DEBUG signing
+name: Karmic APK Build and Release 1.0.2 — DEBUG signing
 
 # Build only after the main-branch source validation workflow has succeeded.
 on:
