@@ -20,6 +20,16 @@ export default function KarmicVideoStudio({ supabase }) {
         body: { action: 'create', prompt: cleanPrompt, duration_seconds: duration }
       });
       if (error) { setMessage(error.message || 'Backend request failed'); return; }
+      if (data?.code === 'PROVIDER_QUEUE_FULL') {
+        setJob(data.job || null);
+        setMessage('Agnes ki free video queue abhi full hai. Thodi der baad ek baar phir try karein; abhi video request accept nahi hui.');
+        return;
+      }
+      if (data?.code === 'PROVIDER_RATE_LIMITED') {
+        setJob(data.job || null);
+        setMessage('Agnes ki request limit abhi reach ho gayi hai. Rate limit reset hone ke baad dobara try karein.');
+        return;
+      }
       if (data?.code === 'VIDEO_PROVIDER_NOT_CONFIGURED') {
         setMessage('Cloud video API abhi connect nahi hai. Supabase mein AGNES_API_KEY secret add karna hoga. Koi API call ya charge nahi laga.');
         return;
