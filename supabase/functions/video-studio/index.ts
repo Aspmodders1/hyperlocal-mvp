@@ -152,19 +152,24 @@ Deno.serve(async (req: Request) => {
           seconds: String(duration),
           size: "720P",
           aspect_ratio: "9:16",
+          n: 1,
         }),
         signal: AbortSignal.timeout(30000),
       });
       const provider = await response.json().catch(() => ({}));
       const videoId = typeof provider.video_id === "string" ? provider.video_id : typeof provider.id === "string" ? provider.id : "";
       if (!response.ok || !videoId) {
+        const providerCode = typeof provider.code === "string" ? provider.code.slice(0, 100) : "";
+        const providerMessage = typeof provider.message === "string" ? provider.message.slice(0, 300) : "";
         const safeMessage = response.status === 429
-          ? "Agnes free video rate limit reached. Wait before trying again."
+          ? "Agnes rate limit reached. Wait before trying again."
           : response.status === 401 || response.status === 403
             ? "Agnes API key is invalid or does not have video access."
-            : "Agnes could not accept this video request.";
-        await admin.from("karmic_video_jobs").update({ status: "failed", error_message: safeMessage, updated_at: new Date().toISOString() }).eq("id", inserted.id);
-        return json({ error: safeMessage, code: response.status === 429 ? "PROVIDER_RATE_LIMITED" : "PROVIDER_REQUEST_FAILED" }, response.status === 429 ? 429 : 502);
+            : providerMessage || providerCode || "Agnes could not accept this video request.";
+        const diagnostic = "Agnes HTTP " + response.status + (providerCode ? " [" + providerCode + "]" : "") + (providerMessage ? ": " + providerMessage : "");
+        console.error("[video-studio] provider rejected create request", diagnostic);
+        await admin.from("karmic_video_jobs").update({ status: "failed", error_message: diagnostic.slice(0, 500), updated_at: new Date().toISOString() }).eq("id", inserted.id);
+        return json({ error: safeMessage, provider_status: response.status, provider_code: providerCode || null, code: response.status === 429 ? "PROVIDER_RATE_LIMITED" : "PROVIDER_REQUEST_FAILED" }, response.status === 429 ? 429 : 502);
       }
       const { data: updated } = await admin.from("karmic_video_jobs")
         .update({ status: "processing", worker_job_id: "agnes:" + videoId, updated_at: new Date().toISOString() })
