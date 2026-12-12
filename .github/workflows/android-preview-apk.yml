@@ -9,6 +9,8 @@ on:
       - '.github/workflows/android-preview-apk.yml'
       - 'App.js'
       - 'KarmicScreens.js'
+      - 'KarmicVideoStudio.js'
+      - 'supabase/functions/video-studio/**'
       - 'app.json'
       - 'package.json'
       - 'supabase/migrations/**'

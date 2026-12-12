@@ -2,13 +2,15 @@ name: Karmic Source Validation (No APK)
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/karmic-video-studio]
     paths:
       - "App.js"
+      - "KarmicVideoStudio.js"
       - "app.json"
       - "package.json"
       - ".github/workflows/karmic-source-check.yml"
       - "supabase/migrations/**"
+      - "supabase/functions/video-studio/**"
   workflow_dispatch:
 
 permissions:
