@@ -168,8 +168,20 @@ Deno.serve(async (req: Request) => {
             : providerMessage || providerCode || "Agnes could not accept this video request.";
         const diagnostic = "Agnes HTTP " + response.status + (providerCode ? " [" + providerCode + "]" : "") + (providerMessage ? ": " + providerMessage : "");
         console.error("[video-studio] provider rejected create request", diagnostic);
-        await admin.from("karmic_video_jobs").update({ status: "failed", error_message: diagnostic.slice(0, 500), updated_at: new Date().toISOString() }).eq("id", inserted.id);
-        return json({ error: safeMessage, provider_status: response.status, provider_code: providerCode || null, code: response.status === 429 ? "PROVIDER_RATE_LIMITED" : "PROVIDER_REQUEST_FAILED" }, response.status === 429 ? 429 : 502);
+        const { data: failedJob } = await admin.from("karmic_video_jobs")
+          .update({ status: "failed", error_message: diagnostic.slice(0, 500), updated_at: new Date().toISOString() })
+          .eq("id", inserted.id).eq("user_id", authData.user.id)
+          .select(FINAL_SELECT).single();
+        // Return a normal JSON response so mobile clients can display the provider's
+        // actual queue/rate-limit message instead of a generic Edge Function non-2xx error.
+        return json({
+          job: failedJob || { ...inserted, status: "failed", error_message: diagnostic.slice(0, 500) },
+          error: safeMessage,
+          provider_status: response.status,
+          provider_code: providerCode || null,
+          code: response.status === 503 && providerCode === "video_queue_full" ? "PROVIDER_QUEUE_FULL"
+            : response.status === 429 ? "PROVIDER_RATE_LIMITED" : "PROVIDER_REQUEST_FAILED",
+        }, 200);
       }
       const { data: updated } = await admin.from("karmic_video_jobs")
         .update({ status: "processing", worker_job_id: "agnes:" + videoId, updated_at: new Date().toISOString() })
